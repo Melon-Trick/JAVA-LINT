@@ -8,7 +8,7 @@ application.mainClass = 'dev.vriege.javalint.cli.JavaLintMain'
 
 dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.20.1'
-    testImplementation platform('org.junit:junit-bom:6.0.3')
+    testImplementation platform(rootProject.junitBom)
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

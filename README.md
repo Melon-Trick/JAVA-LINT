@@ -8,6 +8,9 @@ Use JDK 25. `gradlew check --continue` runs the project rules, SonarLint and the
 
 `gradlew javaLint` runs the shared project rules on their own. The standalone engine writes the same JSON report and exits unsuccessfully when it finds violations.
 
+The Gradle plugin derives custom test source sets from the outputs of registered
+`Test` tasks, and uses those roles in the project rules and SonarLint.
+
 Minecraft imports belong in adapter source roots. Set the project-relative roots on the
 Gradle JavaLintTask property `minecraftAdapterRoots` or pass them after the report path
 in the standalone CLI. Each root applies only to its own subtree.

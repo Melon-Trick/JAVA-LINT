@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -52,6 +54,22 @@ public final class JavaProjectAudit {
     }
 
     public AuditReport audit(Path project, List<Path> inputs) throws IOException {
+        return audit(project, inputs, Optional.empty());
+    }
+
+    /**
+     * Audits source files with the test roles supplied by the owning build.
+     * @param project the common project root
+     * @param inputs all Java sources to audit
+     * @param testSources sources belonging to test source sets
+     * @return the audit report
+     * @throws IOException if a source cannot be read or is outside the root
+     */
+    public AuditReport audit(Path project, List<Path> inputs, Set<Path> testSources) throws IOException {
+        return audit(project, inputs, Optional.of(testSources));
+    }
+
+    private AuditReport audit(Path project, List<Path> inputs, Optional<Set<Path>> testSources) throws IOException {
         Path root = project.toRealPath();
         if (inputs.isEmpty()) {
             return new AuditReport(0, this.registry.rules().size(), List.of());
@@ -68,9 +86,19 @@ public final class JavaProjectAudit {
             sources = parse(root, validateInputs(root, inputs), compiler, diagnostics, files);
             diagnostics.getDiagnostics().stream().filter(entry -> entry.getKind() == Diagnostic.Kind.ERROR)
                 .map(entry -> parseFailure(root, entry)).forEach(findings::add);
-            this.registry.evaluate(new RuleContext(root, sources, findings::add, new TopLevelTypes(root, sources)));
+            TopLevelTypes typeUsage = typeUsage(root, sources, testSources);
+            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage));
         }
         return report(sources.size(), findings);
+    }
+
+    private static TopLevelTypes typeUsage(Path root, List<SourceFile> sources, Optional<Set<Path>> testSources)
+            throws IOException {
+        if (testSources.isEmpty()) {
+            return new TopLevelTypes(root, sources);
+        }
+        Set<Path> files = Set.copyOf(validateInputs(root, List.copyOf(testSources.orElseThrow())));
+        return new TopLevelTypes(sources, files::contains);
     }
 
     private AuditReport report(int sources, List<Finding> findings) {

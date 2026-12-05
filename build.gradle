@@ -3,9 +3,11 @@ plugins {
     id 'name.remal.sonarlint' version '7.1.6' apply false
 }
 
+ext.junitBom = 'org.junit:junit-bom:6.0.3'
+
 allprojects {
     group = 'dev.vriege.java-lint'
-    version = '1.0.3'
+    version = '1.0.4'
 
     repositories {
         mavenCentral()

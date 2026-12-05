@@ -6,6 +6,10 @@ plugins {
 dependencies {
     implementation project(':java-lint-engine')
     implementation 'name.remal.sonarlint:name.remal.sonarlint.gradle.plugin:7.1.6'
+    testImplementation gradleTestKit()
+    testImplementation platform(rootProject.junitBom)
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 gradlePlugin {

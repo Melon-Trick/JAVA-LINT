@@ -6,9 +6,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import javax.lang.model.element.Modifier;
 
@@ -23,13 +23,21 @@ public final class TopLevelTypes {
 
     private static final String TEST_PREFIX = "test";
 
+    private static final String TEST_SUFFIX = "Test";
+
+    private static final String SOURCE_ROOT = "src";
+
     private final List<Declaration> declarations = new ArrayList<>();
 
     private final Map<String, Usage> references = new HashMap<>();
 
     public TopLevelTypes(Path root, List<SourceFile> sources) {
+        this(sources, source -> isTest(root.relativize(source)));
+    }
+
+    public TopLevelTypes(List<SourceFile> sources, Predicate<Path> testSource) {
         for (SourceFile source : sources) {
-            index(source, isTest(root.relativize(source.path())));
+            index(source, testSource.test(source.path()));
         }
     }
 
@@ -76,9 +84,11 @@ public final class TopLevelTypes {
     }
 
     private static boolean isTest(Path source) {
-        for (Path segment : source) {
-            if (segment.toString().toLowerCase(Locale.ROOT).startsWith(TEST_PREFIX)) {
-                return true;
+        for (int index = 0; index + 1 < source.getNameCount(); index++) {
+            if (source.getName(index).toString().equals(SOURCE_ROOT)) {
+                String name = source.getName(index + 1).toString();
+                return name.equals(TEST_PREFIX) || name.endsWith(TEST_SUFFIX) || name.startsWith(TEST_PREFIX)
+                        && Character.isUpperCase(name.codePointAt(TEST_PREFIX.length()));
             }
         }
         return false;

@@ -8,6 +8,8 @@ import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.plugins.JavaPlugin;
+import org.gradle.api.file.FileCollection;
+import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 
@@ -19,7 +21,7 @@ public final class JavaLintPlugin implements Plugin<Project> {
 
     private static final String SONAR_PLUGIN = "name.remal.sonarlint";
 
-    private static final String AUDIT = "javaLint";
+    static final String AUDIT = "javaLint";
 
     private static final String CHECK = "check";
 
@@ -53,11 +55,17 @@ public final class JavaLintPlugin implements Plugin<Project> {
     private static void connect(Project project, Project root, TaskProvider<JavaLintTask> lint) {
         project.getPluginManager().apply(SONAR_PLUGIN);
         SourceSetContainer sets = project.getExtensions().getByType(SourceSetContainer.class);
+        var testSets = TestSourceSets.register(project, sets);
+        lint.configure(task -> task.getTestSources().from(testSets.map(sourceSets -> sourceSets.stream()
+            .map(JavaLintPlugin::sources).toList())));
         sets.configureEach(sourceSet -> {
-            lint.configure(task -> task.getSources().from(
-                    sourceSet.getJava().matching(patterns -> patterns.exclude(GENERATED_SOURCES))));
+            lint.configure(task -> task.getSources().from(sources(sourceSet)));
             SonarLintWiringRule.attach(project, root, CHECK, sourceSet);
         });
+    }
+
+    private static FileCollection sources(SourceSet set) {
+        return set.getJava().matching(patterns -> patterns.exclude(GENERATED_SOURCES));
     }
 
 }

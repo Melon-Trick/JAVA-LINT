@@ -5,6 +5,7 @@ package dev.vriege.javalint.gradle;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.stream.Collectors;
 
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -44,6 +45,10 @@ public abstract class JavaLintTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getSources();
 
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getTestSources();
+
     @Internal
     public abstract DirectoryProperty getRoot();
 
@@ -58,7 +63,8 @@ public abstract class JavaLintTask extends DefaultTask {
         JavaProjectAudit audit = new JavaProjectAudit(
                 ProjectRules.standard(getMinecraftAdapterRoots().get().stream().map(Path::of).toList()));
         AuditReport result = audit.audit(getRoot().get().getAsFile().toPath(),
-                getSources().getFiles().stream().map(File::toPath).sorted().toList());
+                getSources().getFiles().stream().map(File::toPath).sorted().toList(),
+                getTestSources().getFiles().stream().map(File::toPath).collect(Collectors.toUnmodifiableSet()));
         File report = getReport().get().getAsFile();
         AuditReportWriter.write(result, report.toPath());
         getLogger().lifecycle(SUMMARY.formatted(result.sourceFiles(), result.violations(), result.findings().size(), report));
