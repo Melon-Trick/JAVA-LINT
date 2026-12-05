@@ -5,7 +5,7 @@ plugins {
 
 allprojects {
     group = 'dev.vriege.java-lint'
-    version = '1.0.2'
+    version = '1.0.3'
 
     repositories {
         mavenCentral()

@@ -19,6 +19,7 @@ import dev.vriege.javalint.rules.structure.DeepNestingRule;
 import dev.vriege.javalint.rules.structure.LongMethodLogicRule;
 import dev.vriege.javalint.rules.style.EnumCandidateRule;
 import dev.vriege.javalint.rules.style.HardcodedCatalogRule;
+import dev.vriege.javalint.rules.style.MagicNumberRule;
 import dev.vriege.javalint.rules.style.StringInMethodRule;
 import dev.vriege.javalint.rules.style.UnusedImportRule;
 
@@ -47,6 +48,7 @@ public final class ProjectRules {
                 new UnusedImportRule(),
                 new EnumCandidateRule(),
                 new HardcodedCatalogRule(),
+                new MagicNumberRule(),
                 new DeepNestingRule(MAX_NESTING),
                 new LongMethodLogicRule(MAX_METHOD_NODES),
                 new InlineQualifiedTypeRule(),

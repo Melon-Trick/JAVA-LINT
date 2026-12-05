@@ -22,6 +22,10 @@ public final class JavaLintMain {
 
     private static final String RESULT = "Java Lint checked %d files with %d rules. %d violations, %d findings.%n%s%n";
 
+    private static final int REQUIRED_ARGUMENTS = 2;
+
+    private static final int INVALID_ARGUMENTS_EXIT = 2;
+
     private JavaLintMain() {
     }
 
@@ -33,12 +37,12 @@ public final class JavaLintMain {
     }
 
     static int run(String[] args) throws IOException {
-        if (args.length < 2) {
+        if (args.length < REQUIRED_ARGUMENTS) {
             LOG.log(Level.ERROR, USAGE);
-            return 2;
+            return INVALID_ARGUMENTS_EXIT;
         }
         Path report = Path.of(args[1]);
-        List<Path> adapterRoots = Arrays.stream(args, 2, args.length).map(Path::of).toList();
+        List<Path> adapterRoots = Arrays.stream(args, REQUIRED_ARGUMENTS, args.length).map(Path::of).toList();
         AuditReport result = new JavaProjectAudit(ProjectRules.standard(adapterRoots)).audit(Path.of(args[0]));
         AuditReportWriter.write(result, report);
         LOG.log(Level.INFO, RESULT.formatted(result.sourceFiles(), result.rules(), result.violations(), result.findings().size(), report));

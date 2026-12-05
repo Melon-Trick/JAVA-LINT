@@ -16,6 +16,7 @@ import dev.vriege.javalint.rules.duplication.DuplicateConstantRule;
 import dev.vriege.javalint.rules.duplication.DuplicateMethodRule;
 import dev.vriege.javalint.rules.style.EnumCandidateRule;
 import dev.vriege.javalint.rules.style.HardcodedCatalogRule;
+import dev.vriege.javalint.rules.style.MagicNumberRule;
 import dev.vriege.javalint.rules.style.StringInMethodRule;
 import dev.vriege.javalint.rules.style.UnusedImportRule;
 
@@ -94,6 +95,34 @@ import java.util.Set;
             }
             """;
 
+    private static final String EXECUTABLE_LITERALS = """
+            import java.util.function.Supplier;
+            class First {
+                static final int TIMEOUT = 250;
+                static final Supplier<String> DEFERRED = () -> "unowned caption";
+
+                @Deprecated(since = "1.0")
+                int timeout() {
+                    final int padding = 2;
+                    return TIMEOUT + padding + 60;
+                }
+
+                boolean repeatsOneVersion(String name) {
+                    return "provider-9".equals(name) && !"provider-9".isEmpty();
+                }
+            }
+            """;
+
+    private static final int CROSS_FILE_FIXTURE_COUNT = 2;
+
+    private static final long DUPLICATE_METHOD_LINE = 3;
+
+    private static final long LAMBDA_LITERAL_LINE = 4;
+
+    private static final long REPEATED_LITERAL_LINE = 13;
+
+    private static final long INLINE_NUMBER_LINE = 9;
+
     @TempDir
     Path root;
 
@@ -105,11 +134,11 @@ import java.util.Set;
         AuditReport report = new JavaProjectAudit(ProjectRules.standard()).audit(this.root);
         Set<String> rules = report.findings().stream().map(Finding::rule).collect(Collectors.toSet());
 
-        assertEquals(2, report.sourceFiles());
+        assertEquals(CROSS_FILE_FIXTURE_COUNT, report.sourceFiles());
         assertTrue(rules.containsAll(Set.of(StringInMethodRule.RULE_ID, DuplicateConstantRule.RULE_ID, DuplicateMethodRule.RULE_ID,
                 UnusedImportRule.RULE_ID, EnumCandidateRule.RULE_ID, HardcodedCatalogRule.RULE_ID)));
         assertTrue(report.findings().stream().filter(finding -> finding.rule().equals(DuplicateMethodRule.RULE_ID))
-            .allMatch(finding -> finding.file().equals(SECOND_FILE) && finding.line() == 3));
+            .allMatch(finding -> finding.file().equals(SECOND_FILE) && finding.line() == DUPLICATE_METHOD_LINE));
     }
 
     @Test
@@ -133,6 +162,21 @@ import java.util.Set;
         Files.writeString(this.root.resolve(FIRST_FILE), SERIALIZABLE);
         AuditReport report = new JavaProjectAudit(ProjectRules.standard()).audit(this.root);
         assertTrue(report.findings().stream().noneMatch(finding -> finding.rule().equals(DuplicateConstantRule.RULE_ID)));
+    }
+
+    @Test
+    void distinguishesRuntimeLiteralsFromDeclarationsAndRepeatedVersionNames() throws IOException {
+        Files.writeString(this.root.resolve(FIRST_FILE), EXECUTABLE_LITERALS);
+        AuditReport report = new JavaProjectAudit(ProjectRules.standard()).audit(this.root);
+
+        assertEquals(List.of(LAMBDA_LITERAL_LINE, REPEATED_LITERAL_LINE, REPEATED_LITERAL_LINE),
+                lines(report, StringInMethodRule.RULE_ID));
+        assertEquals(List.of(INLINE_NUMBER_LINE), lines(report, MagicNumberRule.RULE_ID));
+        assertEquals(List.of(), lines(report, HardcodedCatalogRule.RULE_ID));
+    }
+
+    private static List<Long> lines(AuditReport report, String rule) {
+        return report.findings().stream().filter(finding -> finding.rule().equals(rule)).map(Finding::line).toList();
     }
 
     @Test

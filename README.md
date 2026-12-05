@@ -16,4 +16,4 @@ in the standalone CLI. Each root applies only to its own subtree.
 
 Extend `JavaRule` for cross-file checks or `SourceRule` for checks on each compilation unit. Register the rule once in `ProjectRules`. Give deterministic findings a file and location. Use review findings for cases where the parser can point to evidence but a maintainer needs to decide whether an abstraction fits.
 
-SonarLint and project rules have distinct sources of evidence. A failed parse is a violation. Review findings identify concrete opportunities and still need to be considered when auditing architecture.
+SonarLint and project rules have distinct sources of evidence. A failed parse and inline strings in executable bodies are violations. Named numeric declarations and annotation metadata have their own scope. Review findings identify values and abstractions that need an ownership decision, including unnamed numeric values and distinct versions from the same hardcoded catalog.
