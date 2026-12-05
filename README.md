@@ -8,6 +8,13 @@ Use JDK 25. `gradlew check --continue` runs the project rules, SonarLint and the
 
 `gradlew javaLint` runs the shared project rules on their own. The standalone engine writes the same JSON report and exits unsuccessfully when it finds violations.
 
+Run `gradlew :java-lint-engine:installDist` to install the standalone launcher and its
+runtime dependencies under `modules/engine/build/install/java-lint-engine`. From its
+`bin` directory, run `java-lint-engine <project-directory> <json-report>` on Linux or
+macOS, or `java-lint-engine.bat <project-directory> <json-report>` on Windows. The
+standalone audit scans Java files on disk, including those outside active Gradle
+source sets.
+
 The Gradle plugin derives custom test source sets from the outputs of registered
 `Test` tasks, and uses those roles in the project rules and SonarLint.
 
