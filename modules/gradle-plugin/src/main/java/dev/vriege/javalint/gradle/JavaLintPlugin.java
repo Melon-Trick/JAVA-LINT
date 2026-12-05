@@ -1,0 +1,60 @@
+/* Copyright (c) 2026 riege (Melon-Trick). Licensed under MIT. */
+
+package dev.vriege.javalint.gradle;
+
+import org.gradle.api.GradleException;
+import org.gradle.api.Plugin;
+import org.gradle.api.Project;
+import org.gradle.api.plugins.JavaPlugin;
+import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.api.tasks.TaskProvider;
+
+public final class JavaLintPlugin implements Plugin<Project> {
+
+    private static final String ROOT_REQUIRED = "Apply Java Lint to the Gradle root project.";
+
+    private static final String BASE_PLUGIN = "base";
+
+    private static final String SONAR_PLUGIN = "name.remal.sonarlint";
+
+    private static final String AUDIT = "javaLint";
+
+    private static final String CHECK = "check";
+
+    private static final String VERIFICATION = "verification";
+
+    private static final String DESCRIPTION = "Checks shared Java Lint rules across every Java source set.";
+
+    private static final String REPORT = "reports/java-lint/findings.json";
+
+    private static final String GENERATED_SOURCES = "**/build/**";
+
+    @Override
+    public void apply(Project root) {
+        if (root != root.getRootProject()) {
+            throw new GradleException(ROOT_REQUIRED);
+        }
+        root.getPluginManager().apply(BASE_PLUGIN);
+        TaskProvider<JavaLintTask> lint = root.getTasks().register(AUDIT, JavaLintTask.class, task -> {
+            task.setGroup(VERIFICATION);
+            task.setDescription(DESCRIPTION);
+            task.getRoot().set(root.getLayout().getProjectDirectory());
+            task.getReport().set(root.getLayout().getBuildDirectory().file(REPORT));
+        });
+        root.getTasks().named(CHECK).configure(check -> check.dependsOn(lint));
+        for (Project project : root.getAllprojects()) {
+            project.getPlugins().withType(JavaPlugin.class, plugin -> connect(project, root, lint));
+        }
+    }
+
+    private static void connect(Project project, Project root, TaskProvider<JavaLintTask> lint) {
+        project.getPluginManager().apply(SONAR_PLUGIN);
+        SourceSetContainer sets = project.getExtensions().getByType(SourceSetContainer.class);
+        sets.configureEach(sourceSet -> {
+            lint.configure(task -> task.getSources().from(
+                    sourceSet.getJava().matching(patterns -> patterns.exclude(GENERATED_SOURCES))));
+            SonarLintWiringRule.attach(project, root, CHECK, sourceSet);
+        });
+    }
+
+}

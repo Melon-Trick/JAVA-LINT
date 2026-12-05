@@ -1,0 +1,15 @@
+# JAVA-LINT
+
+Project-wide Java auditing by riege (Melon-Trick), licensed under the MIT license. The engine parses Java with the JDK compiler API and runs a registry of independent source rules. The Gradle plugin also runs SonarLint headlessly on each Java source set with the project's classpath.
+
+## Run the audit
+
+Use JDK 25. `gradlew check --continue` runs the project rules, SonarLint and the existing verification tasks. The project-rule report is at `build/reports/java-lint/findings.json`. SonarLint retains its own source-set reports.
+
+`gradlew javaLint` runs the shared project rules on their own. The standalone engine writes the same JSON report and exits unsuccessfully when it finds violations.
+
+## Add a rule
+
+Extend `JavaRule` for cross-file checks or `SourceRule` for checks on each compilation unit. Register the rule once in `ProjectRules`. Give deterministic findings a file and location. Use review findings for cases where the parser can point to evidence but a maintainer needs to decide whether an abstraction fits.
+
+SonarLint and project rules have distinct sources of evidence. A failed parse is a violation. Review findings identify concrete opportunities and still need to be considered when auditing architecture.

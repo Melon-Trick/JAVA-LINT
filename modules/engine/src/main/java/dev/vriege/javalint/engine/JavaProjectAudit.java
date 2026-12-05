@@ -1,0 +1,118 @@
+/* Copyright (c) 2026 riege (Melon-Trick). Licensed under MIT. */
+
+package dev.vriege.javalint.engine;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
+
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.util.DocTrees;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.Trees;
+
+import dev.vriege.javalint.api.Finding;
+import dev.vriege.javalint.api.JavaRuleRegistry;
+import dev.vriege.javalint.api.RuleContext;
+import dev.vriege.javalint.api.SourceFile;
+import dev.vriege.javalint.api.TopLevelTypes;
+
+public final class JavaProjectAudit {
+
+    private static final String JDK_REQUIRED = "Java Lint requires a JDK with the Java compiler.";
+
+    private static final String PARSE_ERROR = "java-parse";
+
+    private static final String OUTSIDE_ROOT = "Source file is outside the project: ";
+
+    private static final String EMPTY_PATH = "";
+
+    private static final List<String> JAVAC_OPTIONS = List.of("-proc:none");
+
+    private final JavaRuleRegistry registry;
+
+    public JavaProjectAudit(JavaRuleRegistry registry) {
+        this.registry = registry;
+    }
+
+    public AuditReport audit(Path project) throws IOException {
+        Path root = project.toRealPath();
+        return audit(root, JavaSources.discover(root));
+    }
+
+    public AuditReport audit(Path project, List<Path> inputs) throws IOException {
+        Path root = project.toRealPath();
+        if (inputs.isEmpty()) {
+            return new AuditReport(0, this.registry.rules().size(), List.of());
+        }
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            throw new IllegalStateException(JDK_REQUIRED);
+        }
+        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        List<Finding> findings = new ArrayList<>();
+        List<SourceFile> sources;
+        try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, Locale.ROOT,
+                StandardCharsets.UTF_8)) {
+            sources = parse(root, validateInputs(root, inputs), compiler, diagnostics, files);
+            diagnostics.getDiagnostics().stream().filter(entry -> entry.getKind() == Diagnostic.Kind.ERROR)
+                .map(entry -> parseFailure(root, entry)).forEach(findings::add);
+            this.registry.evaluate(new RuleContext(root, sources, findings::add, new TopLevelTypes(root, sources)));
+        }
+        return report(sources.size(), findings);
+    }
+
+    private AuditReport report(int sources, List<Finding> findings) {
+        findings.sort(Comparator.comparing(Finding::file).thenComparingLong(Finding::line)
+            .thenComparingLong(Finding::column).thenComparing(Finding::rule).thenComparing(Finding::message));
+        return new AuditReport(sources, this.registry.rules().size(), findings.stream().distinct().toList());
+    }
+
+    private static List<Path> validateInputs(Path root, List<Path> inputs) throws IOException {
+        List<Path> files = new ArrayList<>(inputs.size());
+        for (Path input : inputs) {
+            Path file = input.toRealPath();
+            if (!file.startsWith(root)) {
+                throw new IOException(OUTSIDE_ROOT + file);
+            }
+            files.add(file);
+        }
+        return files.stream().distinct().sorted().toList();
+    }
+
+    private static List<SourceFile> parse(Path root, List<Path> sources, JavaCompiler compiler,
+            DiagnosticCollector<JavaFileObject> diagnostics, StandardJavaFileManager files) throws IOException {
+        JavacTask parser = (JavacTask) compiler.getTask(null, files, diagnostics, JAVAC_OPTIONS, null,
+                files.getJavaFileObjectsFromPaths(sources));
+        Trees trees = Trees.instance(parser);
+        DocTrees docs = DocTrees.instance(parser);
+        List<SourceFile> result = new ArrayList<>(sources.size());
+        for (CompilationUnitTree tree : parser.parse()) {
+            Path file = Path.of(tree.getSourceFile().toUri()).toRealPath();
+            if (!file.startsWith(root)) {
+                throw new IOException(OUTSIDE_ROOT + file);
+            }
+            result.add(new SourceFile(file, tree, trees.getSourcePositions(), docs));
+        }
+        return List.copyOf(result);
+    }
+
+    private static Finding parseFailure(Path root, Diagnostic<? extends JavaFileObject> error) {
+        String file = error.getSource() == null ? EMPTY_PATH
+                : root.relativize(Path.of(error.getSource().toUri()).toAbsolutePath().normalize()).toString();
+        return new Finding(PARSE_ERROR, Finding.Severity.VIOLATION, file,
+                Math.max(1, error.getLineNumber()), Math.max(1, error.getColumnNumber()), error.getMessage(Locale.ROOT));
+    }
+
+}

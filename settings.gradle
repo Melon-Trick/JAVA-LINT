@@ -1,0 +1,10 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+rootProject.name = 'java-lint'
+include('java-lint-engine', 'java-lint-gradle')
+project(':java-lint-engine').projectDir = file('modules/engine')
+project(':java-lint-gradle').projectDir = file('modules/gradle-plugin')

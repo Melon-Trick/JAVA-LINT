@@ -1,0 +1,20 @@
+plugins {
+    id 'java-gradle-plugin'
+    id 'maven-publish'
+}
+
+dependencies {
+    implementation project(':java-lint-engine')
+    implementation 'name.remal.sonarlint:name.remal.sonarlint.gradle.plugin:7.1.6'
+}
+
+gradlePlugin {
+    plugins {
+        javaLint {
+            id = 'dev.vriege.java-lint'
+            implementationClass = 'dev.vriege.javalint.gradle.JavaLintPlugin'
+            displayName = 'MelonTrick Java Lint'
+            description = 'Project-wide Java architecture rules and standalone SonarLint.'
+        }
+    }
+}

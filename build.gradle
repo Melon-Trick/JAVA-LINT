@@ -1,0 +1,76 @@
+plugins {
+    id 'base'
+    id 'name.remal.sonarlint' version '7.1.6' apply false
+}
+
+allprojects {
+    group = 'dev.vriege.java-lint'
+    version = '1.0.0'
+
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+subprojects {
+    plugins.withId('java') {
+        java {
+            toolchain.languageVersion = JavaLanguageVersion.of(25)
+            withSourcesJar()
+        }
+        tasks.withType(JavaCompile).configureEach {
+            options.encoding = 'UTF-8'
+        }
+        tasks.withType(Test).configureEach {
+            useJUnitPlatform()
+            maxParallelForks = 1
+            jvmArgs '-XX:ActiveProcessorCount=2'
+        }
+        apply plugin: 'name.remal.sonarlint'
+    }
+
+    plugins.withId('maven-publish') {
+        tasks.withType(Jar).configureEach {
+            from(rootProject.file('LICENSE'))
+        }
+        publishing {
+            publications.withType(MavenPublication).configureEach {
+                pom {
+                    url = 'https://github.com/Melon-Trick/JAVA-LINT'
+                    licenses {
+                        license {
+                            name = 'MIT License'
+                            url = 'https://spdx.org/licenses/MIT.html'
+                        }
+                    }
+                    developers {
+                        developer {
+                            id = 'riege'
+                            name = 'riege'
+                        }
+                    }
+                }
+            }
+            repositories.maven {
+                name = 'melonTrickPublish'
+                url = uri('https://dev.vriege.fr/maven/')
+                credentials(PasswordCredentials)
+            }
+        }
+    }
+}
+
+def engine = project(':java-lint-engine')
+tasks.register('javaLint', JavaExec) {
+    group = 'verification'
+    description = 'Checks the entire project with the shared Java Lint rules.'
+    dependsOn ':java-lint-engine:classes'
+    classpath = files(engine.provider { engine.sourceSets.main.runtimeClasspath })
+    mainClass = 'dev.vriege.javalint.cli.JavaLintMain'
+    args rootDir.absolutePath, layout.buildDirectory.file('reports/java-lint/findings.json').get().asFile.absolutePath
+}
+
+tasks.named('check') {
+    dependsOn 'javaLint', ':java-lint-engine:check', ':java-lint-gradle:check'
+}
