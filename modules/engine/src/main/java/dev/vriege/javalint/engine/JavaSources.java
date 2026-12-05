@@ -18,11 +18,14 @@ final class JavaSources {
 
     private static final String JAVA_EXTENSION = ".java";
 
+    private static final String RESOURCES_DIRECTORY = "resources";
+
     private JavaSources() {
     }
 
-    static List<Path> discover(Path root) throws IOException {
+    static Inputs discover(Path root) throws IOException {
         List<Path> sources = new ArrayList<>();
+        List<Path> resources = new ArrayList<>();
         Files.walkFileTree(root, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
@@ -34,13 +37,35 @@ final class JavaSources {
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-                if (attributes.isRegularFile() && file.getFileName().toString().endsWith(JAVA_EXTENSION)) {
-                    sources.add(file);
+                if (attributes.isRegularFile()) {
+                    if (file.getFileName().toString().endsWith(JAVA_EXTENSION)) {
+                        sources.add(file);
+                    }
+                    else if (isRegistrationResource(root.relativize(file))) {
+                        resources.add(file);
+                    }
                 }
                 return FileVisitResult.CONTINUE;
             }
         });
-        return sources.stream().sorted().toList();
+        return new Inputs(sources.stream().sorted().toList(), resources.stream().sorted().toList());
+    }
+
+    private static boolean isRegistrationResource(Path relative) {
+        Path directory = resourceRoot(relative);
+        return directory != null && RuntimeResourceKind.of(directory.relativize(relative)).isPresent();
+    }
+
+    static Path resourceRoot(Path file) {
+        for (int index = 0; index + 1 < file.getNameCount(); index++) {
+            if (file.getName(index).toString().equals(RESOURCES_DIRECTORY)) {
+                return file.subpath(0, index + 1);
+            }
+        }
+        return null;
+    }
+
+    record Inputs(List<Path> sources, List<Path> resources) {
     }
 
 }

@@ -16,7 +16,12 @@ standalone audit scans Java files on disk, including those outside active Gradle
 source sets.
 
 The Gradle plugin derives custom test source sets from the outputs of registered
-`Test` tasks, and uses those roles in the project rules and SonarLint.
+`Test` tasks, and uses those roles in the project rules and SonarLint. The type
+usage rules also read service provider files and mixin configurations registered
+by Fabric or NeoForge. Exact resource paths and fully qualified type names keep
+unrelated classes visible in the report. Test registrations count as test
+usage. Gradle tracks changes to descriptors in the configured resource sets,
+and the standalone launcher discovers resource directories in the project.
 
 Minecraft imports belong in adapter source roots. Set the project-relative roots on the
 Gradle JavaLintTask property `minecraftAdapterRoots` or pass them after the report path

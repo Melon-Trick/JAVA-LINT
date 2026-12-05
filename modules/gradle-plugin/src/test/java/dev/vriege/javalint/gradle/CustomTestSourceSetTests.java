@@ -13,8 +13,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import dev.vriege.javalint.rules.architecture.TestOnlyMainTypeRule;
+import dev.vriege.javalint.rules.architecture.UnusedPackagePrivateMainTypeRule;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CustomTestSourceSetTests {
@@ -54,6 +56,10 @@ class CustomTestSourceSetTests {
     private static final String SINGLE_WORKER = "--max-workers=1";
     private static final String REPORT = "build/reports/java-lint/findings.json";
     private static final String AUDIT_TASK_PATH = ":" + JavaLintPlugin.AUDIT;
+    private static final String RESOURCES_BUILD = BUILD_CONTENT + "sourceSets.main.resources.srcDir('configuration')";
+    private static final String SERVICE = "configuration/META-INF/services/example.Extension";
+    private static final String PROVIDER = "example.FixtureSupport\n";
+    private static final String EMPTY_SERVICE = "# no providers\n";
 
     @TempDir
     Path root;
@@ -68,6 +74,25 @@ class CustomTestSourceSetTests {
             .withArguments(JavaLintPlugin.AUDIT, SONAR_ROLE, SINGLE_WORKER).build();
         assertEquals(TaskOutcome.SUCCESS, result.task(AUDIT_TASK_PATH).getOutcome());
         assertTrue(Files.readString(this.root.resolve(REPORT)).contains(TestOnlyMainTypeRule.RULE_ID));
+    }
+
+    @Test
+    void resourceOnlyChangesInvalidateTheAuditForCustomResourceRoots() throws IOException {
+        write(SETTINGS, SETTINGS_CONTENT);
+        write(BUILD, RESOURCES_BUILD);
+        write(MAIN_FILE, MAIN_SOURCE);
+        write(SERVICE, PROVIDER);
+        GradleRunner runner = GradleRunner.create().withProjectDir(this.root.toFile()).withPluginClasspath()
+            .withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER);
+
+        assertEquals(TaskOutcome.SUCCESS, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+        assertFalse(Files.readString(this.root.resolve(REPORT)).contains(UnusedPackagePrivateMainTypeRule.RULE_ID));
+        assertEquals(TaskOutcome.UP_TO_DATE, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+
+        write(SERVICE, EMPTY_SERVICE);
+
+        assertEquals(TaskOutcome.SUCCESS, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+        assertTrue(Files.readString(this.root.resolve(REPORT)).contains(UnusedPackagePrivateMainTypeRule.RULE_ID));
     }
 
     private void write(String name, String content) throws IOException {

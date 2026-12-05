@@ -4,13 +4,17 @@ package dev.vriege.javalint.engine;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -29,6 +33,7 @@ import dev.vriege.javalint.api.JavaRuleRegistry;
 import dev.vriege.javalint.api.RuleContext;
 import dev.vriege.javalint.api.SourceFile;
 import dev.vriege.javalint.api.TopLevelTypes;
+import dev.vriege.javalint.api.TopLevelTypes.Usage;
 
 public final class JavaProjectAudit {
 
@@ -50,11 +55,13 @@ public final class JavaProjectAudit {
 
     public AuditReport audit(Path project) throws IOException {
         Path root = project.toRealPath();
-        return audit(root, JavaSources.discover(root));
+        JavaSources.Inputs inputs = JavaSources.discover(root);
+        return audit(root, inputs.sources(), Optional.empty(), inferredResources(root, inputs.resources()));
     }
 
     public AuditReport audit(Path project, List<Path> inputs) throws IOException {
-        return audit(project, inputs, Optional.empty());
+        Path root = project.toRealPath();
+        return audit(root, inputs, Optional.empty(), inferredResources(root, JavaSources.discover(root).resources()));
     }
 
     /**
@@ -66,10 +73,27 @@ public final class JavaProjectAudit {
      * @throws IOException if a source cannot be read or is outside the root
      */
     public AuditReport audit(Path project, List<Path> inputs, Set<Path> testSources) throws IOException {
-        return audit(project, inputs, Optional.of(testSources));
+        Path root = project.toRealPath();
+        return audit(root, inputs, Optional.of(testSources),
+                inferredResources(root, JavaSources.discover(root).resources()));
     }
 
-    private AuditReport audit(Path project, List<Path> inputs, Optional<Set<Path>> testSources) throws IOException {
+    /** Audits the explicit Java and resource inputs declared by a build. */
+    public AuditReport audit(Path project, List<Path> inputs, Set<Path> testSources, RegistrationInputs resources)
+            throws IOException {
+        return audit(project, inputs, Optional.of(testSources), resources);
+    }
+
+    private static RegistrationInputs inferredResources(Path root, List<Path> resources) {
+        Set<Path> tests = resources.stream().filter(path -> TopLevelTypes.isConventionalTestSource(root.relativize(path)))
+            .collect(Collectors.toUnmodifiableSet());
+        Set<Path> resourceRoots = resources.stream().map(path -> root.resolve(JavaSources.resourceRoot(root.relativize(path))))
+            .collect(Collectors.toUnmodifiableSet());
+        return new RegistrationInputs(Set.copyOf(resources), tests, resourceRoots);
+    }
+
+    private AuditReport audit(Path project, List<Path> inputs, Optional<Set<Path>> testSources,
+            RegistrationInputs resources) throws IOException {
         Path root = project.toRealPath();
         if (inputs.isEmpty()) {
             return new AuditReport(0, this.registry.rules().size(), List.of());
@@ -86,19 +110,23 @@ public final class JavaProjectAudit {
             sources = parse(root, validateInputs(root, inputs), compiler, diagnostics, files);
             diagnostics.getDiagnostics().stream().filter(entry -> entry.getKind() == Diagnostic.Kind.ERROR)
                 .map(entry -> parseFailure(root, entry)).forEach(findings::add);
-            TopLevelTypes typeUsage = typeUsage(root, sources, testSources);
+            TopLevelTypes typeUsage = typeUsage(root, sources, testSources, resources);
             this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage));
         }
         return report(sources.size(), findings);
     }
 
-    private static TopLevelTypes typeUsage(Path root, List<SourceFile> sources, Optional<Set<Path>> testSources)
-            throws IOException {
-        if (testSources.isEmpty()) {
-            return new TopLevelTypes(root, sources);
-        }
-        Set<Path> files = Set.copyOf(validateInputs(root, List.copyOf(testSources.orElseThrow())));
-        return new TopLevelTypes(sources, files::contains);
+    private static TopLevelTypes typeUsage(Path root, List<SourceFile> sources, Optional<Set<Path>> testSources,
+            RegistrationInputs resources) throws IOException {
+        Predicate<Path> test = testSources.isPresent()
+            ? Set.copyOf(validateInputs(root, List.copyOf(testSources.orElseThrow())))::contains
+            : path -> TopLevelTypes.isConventionalTestSource(root.relativize(path));
+        List<Path> directories = resources.resourceRoots().stream().filter(Files::isDirectory).toList();
+        List<Path> resourceRoots = validateInputs(root, directories).stream()
+            .sorted(Comparator.comparingInt(Path::getNameCount).reversed()).toList();
+        Map<String, Usage> registrations = RuntimeRegistrations.read(validateInputs(root, List.copyOf(resources.resources())),
+                Set.copyOf(validateInputs(root, List.copyOf(resources.testResources()))), resourceRoots);
+        return new TopLevelTypes(sources, test, registrations);
     }
 
     private AuditReport report(int sources, List<Finding> findings) {

@@ -5,6 +5,7 @@ package dev.vriege.javalint.gradle;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.gradle.api.DefaultTask;
@@ -25,6 +26,7 @@ import org.gradle.api.tasks.TaskAction;
 import dev.vriege.javalint.engine.AuditReport;
 import dev.vriege.javalint.engine.AuditReportWriter;
 import dev.vriege.javalint.engine.JavaProjectAudit;
+import dev.vriege.javalint.engine.RegistrationInputs;
 import dev.vriege.javalint.rules.ProjectRules;
 
 @CacheableTask
@@ -49,6 +51,17 @@ public abstract class JavaLintTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getTestSources();
 
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getRegistrationResources();
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getTestRegistrationResources();
+
+    @Input
+    public abstract ListProperty<String> getRegistrationRoots();
+
     @Internal
     public abstract DirectoryProperty getRoot();
 
@@ -62,15 +75,21 @@ public abstract class JavaLintTask extends DefaultTask {
     public void audit() throws IOException {
         JavaProjectAudit audit = new JavaProjectAudit(
                 ProjectRules.standard(getMinecraftAdapterRoots().get().stream().map(Path::of).toList()));
-        AuditReport result = audit.audit(getRoot().get().getAsFile().toPath(),
-                getSources().getFiles().stream().map(File::toPath).sorted().toList(),
-                getTestSources().getFiles().stream().map(File::toPath).collect(Collectors.toUnmodifiableSet()));
+        Path root = getRoot().get().getAsFile().toPath();
+        Set<Path> roots = getRegistrationRoots().get().stream().map(root::resolve).collect(Collectors.toUnmodifiableSet());
+        AuditReport result = audit.audit(root, getSources().getFiles().stream().map(File::toPath).sorted().toList(),
+                paths(getTestSources()), new RegistrationInputs(paths(getRegistrationResources()),
+                        paths(getTestRegistrationResources()), roots));
         File report = getReport().get().getAsFile();
         AuditReportWriter.write(result, report.toPath());
         getLogger().lifecycle(SUMMARY.formatted(result.sourceFiles(), result.violations(), result.findings().size(), report));
         if (result.violations() > 0) {
             throw new GradleException(FAILED);
         }
+    }
+
+    private static Set<Path> paths(ConfigurableFileCollection files) {
+        return files.getFiles().stream().map(File::toPath).collect(Collectors.toUnmodifiableSet());
     }
 
 }

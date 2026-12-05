@@ -13,6 +13,8 @@ import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 
+import dev.vriege.javalint.engine.RuntimeResourceKind;
+
 public final class JavaLintPlugin implements Plugin<Project> {
 
     private static final String ROOT_REQUIRED = "Apply Java Lint to the Gradle root project.";
@@ -44,6 +46,7 @@ public final class JavaLintPlugin implements Plugin<Project> {
             task.setDescription(DESCRIPTION);
             task.getRoot().set(root.getLayout().getProjectDirectory());
             task.getMinecraftAdapterRoots().convention(List.of());
+            task.getRegistrationRoots().convention(List.of());
             task.getReport().set(root.getLayout().getBuildDirectory().file(REPORT));
         });
         root.getTasks().named(CHECK).configure(check -> check.dependsOn(lint));
@@ -56,12 +59,26 @@ public final class JavaLintPlugin implements Plugin<Project> {
         project.getPluginManager().apply(SONAR_PLUGIN);
         SourceSetContainer sets = project.getExtensions().getByType(SourceSetContainer.class);
         var testSets = TestSourceSets.register(project, sets);
-        lint.configure(task -> task.getTestSources().from(testSets.map(sourceSets -> sourceSets.stream()
-            .map(JavaLintPlugin::sources).toList())));
+        lint.configure(task -> {
+            task.getTestSources().from(testSets.map(sourceSets -> sourceSets.stream()
+                .map(JavaLintPlugin::sources).toList()));
+            task.getTestRegistrationResources().from(testSets.map(sourceSets -> sourceSets.stream()
+                .map(JavaLintPlugin::registrationResources).toList()));
+        });
         sets.configureEach(sourceSet -> {
-            lint.configure(task -> task.getSources().from(sources(sourceSet)));
+            lint.configure(task -> {
+                task.getSources().from(sources(sourceSet));
+                task.getRegistrationResources().from(registrationResources(sourceSet));
+                task.getRegistrationRoots().addAll(sourceSet.getResources().getSourceDirectories().getElements()
+                    .map(directories -> directories.stream().map(directory -> root.relativePath(directory.getAsFile()))
+                        .sorted().toList()));
+            });
             SonarLintWiringRule.attach(project, root, CHECK, sourceSet);
         });
+    }
+
+    private static FileCollection registrationResources(SourceSet set) {
+        return set.getResources().matching(patterns -> patterns.include(RuntimeResourceKind.resourcePatterns()));
     }
 
     private static FileCollection sources(SourceSet set) {
