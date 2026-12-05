@@ -2,6 +2,8 @@
 
 package dev.vriege.javalint.gradle;
 
+import java.util.List;
+
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -39,6 +41,7 @@ public final class JavaLintPlugin implements Plugin<Project> {
             task.setGroup(VERIFICATION);
             task.setDescription(DESCRIPTION);
             task.getRoot().set(root.getLayout().getProjectDirectory());
+            task.getMinecraftAdapterRoots().convention(List.of());
             task.getReport().set(root.getLayout().getBuildDirectory().file(REPORT));
         });
         root.getTasks().named(CHECK).configure(check -> check.dependsOn(lint));

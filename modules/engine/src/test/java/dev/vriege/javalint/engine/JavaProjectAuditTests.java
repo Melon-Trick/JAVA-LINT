@@ -5,11 +5,13 @@ package dev.vriege.javalint.engine;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import dev.vriege.javalint.api.Finding;
 import dev.vriege.javalint.rules.ProjectRules;
+import dev.vriege.javalint.rules.architecture.MinecraftTypeBoundaryRule;
 import dev.vriege.javalint.rules.duplication.DuplicateConstantRule;
 import dev.vriege.javalint.rules.duplication.DuplicateMethodRule;
 import dev.vriege.javalint.rules.style.EnumCandidateRule;
@@ -30,7 +32,8 @@ class JavaProjectAuditTests {
     private static final String SECOND_FILE = "Second.java";
 
     private static final String FIXTURE = """
-            import java.util.Set;
+            import java.util.List;
+import java.util.Set;
             class First {
                 static final String LABEL = "shared caption";
                 String pick(String id) {
@@ -72,6 +75,25 @@ class JavaProjectAuditTests {
             }
             """;
 
+    private static final String ADAPTER = "adapter";
+    private static final String KERNEL = "kernel";
+    private static final String HOST_REFERENCE = """
+            package example;
+            import net.minecraft.client.Minecraft;
+            class Client {
+                Minecraft client;
+            }
+            """;
+
+    private static final String SERIALIZABLE = """
+            class First implements java.io.Serializable {
+                private static final long serialVersionUID = 1L;
+            }
+            class Second implements java.io.Serializable {
+                private static final long serialVersionUID = 1L;
+            }
+            """;
+
     @TempDir
     Path root;
 
@@ -88,6 +110,29 @@ class JavaProjectAuditTests {
                 UnusedImportRule.RULE_ID, EnumCandidateRule.RULE_ID, HardcodedCatalogRule.RULE_ID)));
         assertTrue(report.findings().stream().filter(finding -> finding.rule().equals(DuplicateMethodRule.RULE_ID))
             .allMatch(finding -> finding.file().equals(SECOND_FILE) && finding.line() == 3));
+    }
+
+    @Test
+    void confinesMinecraftReferencesToTheDeclaredAdapterRoot() throws IOException {
+        Path adapter = Files.createDirectory(this.root.resolve(ADAPTER));
+        Path kernel = Files.createDirectory(this.root.resolve(KERNEL));
+        Files.writeString(adapter.resolve(FIRST_FILE), HOST_REFERENCE);
+        Files.writeString(kernel.resolve(SECOND_FILE), HOST_REFERENCE);
+
+        AuditReport report = new JavaProjectAudit(ProjectRules.standard(List.of(Path.of(ADAPTER)))).audit(this.root);
+        List<String> violations = report.findings().stream()
+            .filter(finding -> finding.rule().equals(MinecraftTypeBoundaryRule.RULE_ID))
+            .map(Finding::file)
+            .toList();
+
+        assertEquals(List.of(Path.of(KERNEL, SECOND_FILE).toString()), violations);
+    }
+
+    @Test
+    void preservesIndependentPerClassSerializationVersions() throws IOException {
+        Files.writeString(this.root.resolve(FIRST_FILE), SERIALIZABLE);
+        AuditReport report = new JavaProjectAudit(ProjectRules.standard()).audit(this.root);
+        assertTrue(report.findings().stream().noneMatch(finding -> finding.rule().equals(DuplicateConstantRule.RULE_ID)));
     }
 
     @Test

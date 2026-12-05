@@ -2,6 +2,7 @@
 
 package dev.vriege.javalint.rules.architecture;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import com.sun.source.tree.ImportTree;
@@ -20,19 +21,30 @@ public final class MinecraftTypeBoundaryRule extends SourceRule {
 
     private static final List<String> GAME_NAMESPACES = List.of("net.minecraft.", "com.mojang.blaze3d.");
 
-    private static final String MESSAGE = "Keep Minecraft types inside an authorized integration package.";
+    private static final String MESSAGE = "Keep Minecraft types inside a declared Minecraft adapter source root.";
 
-    private final List<String> allowedPackages;
+    private static final String PARENT = "..";
+    private static final String INVALID_ROOT = "Expected a project-relative Minecraft adapter root: ";
 
-    public MinecraftTypeBoundaryRule(List<String> allowedPackages) {
+    private final List<Path> adapterRoots;
+
+    public MinecraftTypeBoundaryRule(List<Path> adapterRoots) {
         super(RULE_ID, Severity.VIOLATION);
-        this.allowedPackages = List.copyOf(allowedPackages);
+        this.adapterRoots = adapterRoots.stream().map(MinecraftTypeBoundaryRule::adapterRoot).distinct().toList();
+    }
+
+    private static Path adapterRoot(Path path) {
+        Path normalized = path.normalize();
+        if (normalized.isAbsolute() || normalized.toString().isBlank() || normalized.startsWith(PARENT)) {
+            throw new IllegalArgumentException(INVALID_ROOT + path);
+        }
+        return normalized;
     }
 
     @Override
     protected void evaluate(RuleContext context, SourceFile source) {
-        Tree declaration = source.tree().getPackageName();
-        if (declaration != null && this.allowedPackages.stream().anyMatch(declaration.toString()::startsWith)) {
+        Path file = context.root().relativize(source.path());
+        if (this.adapterRoots.stream().anyMatch(file::startsWith)) {
             return;
         }
         new TreeScanner<Void, Void>() {

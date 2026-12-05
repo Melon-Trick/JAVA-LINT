@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 
 import dev.vriege.javalint.engine.AuditReport;
 import dev.vriege.javalint.engine.AuditReportWriter;
@@ -16,7 +18,7 @@ public final class JavaLintMain {
 
     private static final Logger LOG = System.getLogger(JavaLintMain.class.getName());
 
-    private static final String USAGE = "Usage: java-lint <project-directory> <json-report>";
+    private static final String USAGE = "Usage: java-lint <project-directory> <json-report> [minecraft-adapter-root ...]";
 
     private static final String RESULT = "Java Lint checked %d files with %d rules. %d violations, %d findings.%n%s%n";
 
@@ -31,12 +33,13 @@ public final class JavaLintMain {
     }
 
     static int run(String[] args) throws IOException {
-        if (args.length != 2) {
+        if (args.length < 2) {
             LOG.log(Level.ERROR, USAGE);
             return 2;
         }
         Path report = Path.of(args[1]);
-        AuditReport result = new JavaProjectAudit(ProjectRules.standard()).audit(Path.of(args[0]));
+        List<Path> adapterRoots = Arrays.stream(args, 2, args.length).map(Path::of).toList();
+        AuditReport result = new JavaProjectAudit(ProjectRules.standard(adapterRoots)).audit(Path.of(args[0]));
         AuditReportWriter.write(result, report);
         LOG.log(Level.INFO, RESULT.formatted(result.sourceFiles(), result.rules(), result.violations(), result.findings().size(), report));
         return result.violations() == 0 ? 0 : 1;

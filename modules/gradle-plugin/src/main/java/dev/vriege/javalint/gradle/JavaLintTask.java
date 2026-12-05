@@ -4,12 +4,14 @@ package dev.vriege.javalint.gradle;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
@@ -48,9 +50,13 @@ public abstract class JavaLintTask extends DefaultTask {
     @OutputFile
     public abstract RegularFileProperty getReport();
 
+    @Input
+    public abstract ListProperty<String> getMinecraftAdapterRoots();
+
     @TaskAction
     public void audit() throws IOException {
-        JavaProjectAudit audit = new JavaProjectAudit(ProjectRules.standard());
+        JavaProjectAudit audit = new JavaProjectAudit(
+                ProjectRules.standard(getMinecraftAdapterRoots().get().stream().map(Path::of).toList()));
         AuditReport result = audit.audit(getRoot().get().getAsFile().toPath(),
                 getSources().getFiles().stream().map(File::toPath).sorted().toList());
         File report = getReport().get().getAsFile();

@@ -2,6 +2,7 @@
 
 package dev.vriege.javalint.rules;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import dev.vriege.javalint.api.JavaRuleRegistry;
@@ -23,7 +24,6 @@ import dev.vriege.javalint.rules.style.UnusedImportRule;
 
 public final class ProjectRules {
 
-    private static final List<String> MINECRAFT_PACKAGES = List.of("dev.vriege.indra.minecraft.");
 
     private static final int DUPLICATE_LOGIC_NODES = 64;
 
@@ -35,6 +35,11 @@ public final class ProjectRules {
     }
 
     public static JavaRuleRegistry standard() {
+        return standard(List.of());
+    }
+
+    /** Allows references to host types only under the supplied project-relative adapter roots. */
+    public static JavaRuleRegistry standard(List<Path> minecraftAdapterRoots) {
         return new JavaRuleRegistry(List.of(
                 new StringInMethodRule(),
                 new DuplicateConstantRule(),
@@ -45,7 +50,7 @@ public final class ProjectRules {
                 new DeepNestingRule(MAX_NESTING),
                 new LongMethodLogicRule(MAX_METHOD_NODES),
                 new InlineQualifiedTypeRule(),
-                new MinecraftTypeBoundaryRule(MINECRAFT_PACKAGES),
+                new MinecraftTypeBoundaryRule(minecraftAdapterRoots),
                 new GenericServiceLocatorRule(),
                 new DuplicateTopLevelTypeNameRule(),
                 new DuplicateLogicWindowRule(DUPLICATE_LOGIC_NODES),

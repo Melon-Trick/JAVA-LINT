@@ -8,6 +8,10 @@ Use JDK 25. `gradlew check --continue` runs the project rules, SonarLint and the
 
 `gradlew javaLint` runs the shared project rules on their own. The standalone engine writes the same JSON report and exits unsuccessfully when it finds violations.
 
+Minecraft imports belong in adapter source roots. Set the project-relative roots on the
+Gradle JavaLintTask property `minecraftAdapterRoots` or pass them after the report path
+in the standalone CLI. Each root applies only to its own subtree.
+
 ## Add a rule
 
 Extend `JavaRule` for cross-file checks or `SourceRule` for checks on each compilation unit. Register the rule once in `ProjectRules`. Give deterministic findings a file and location. Use review findings for cases where the parser can point to evidence but a maintainer needs to decide whether an abstraction fits.
