@@ -1,0 +1,148 @@
+/* Copyright (c) 2026 riege (Melon-Trick). Licensed under MIT. */
+
+package dev.vriege.javalint.engine;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import dev.vriege.javalint.api.Finding;
+import dev.vriege.javalint.api.JavaRule;
+import dev.vriege.javalint.api.JavaRuleRegistry;
+import dev.vriege.javalint.rules.architecture.GenericServiceLocatorRule;
+import dev.vriege.javalint.rules.architecture.UnusedPackagePrivateMainTypeRule;
+import dev.vriege.javalint.rules.duplication.DuplicateLogicWindowRule;
+import dev.vriege.javalint.rules.duplication.DuplicateTopLevelTypeNameRule;
+import dev.vriege.javalint.rules.structure.DeepNestingRule;
+import dev.vriege.javalint.rules.structure.LongMethodLogicRule;
+import dev.vriege.javalint.rules.style.InlineQualifiedTypeRule;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class RuleCoverageTests {
+
+    private static final String WORKER_FILE = "Worker.java";
+    private static final String OTHER_WORKER = "OtherWorker.java";
+
+    private static final String STRUCTURE = """
+            class Worker {
+                int work(int value) {
+                    if (value > 0) {
+                        while (value > 1) {
+                            value--;
+                        }
+                    }
+                    return value;
+                }
+            }
+            """;
+
+    private static final String SIMPLE_STRUCTURE = """
+            class Worker {
+                int work(int value) {
+                    return value;
+                }
+            }
+            """;
+
+    private static final String BODY_FRAGMENT = """
+            class %s {
+                int work(int value) {
+                    int changed = value * 2;
+                    changed += 3;
+                    return %s;
+                }
+            }
+            """;
+
+    private static final String ORIGINAL_WORKER = "Worker";
+    private static final String SECOND_WORKER = "SecondWorker";
+    private static final String APPLY_DISCOUNT = "changed";
+    private static final String ROUND_RESULT = "changed + 1";
+
+    private static final String BINDINGS = """
+            class Worker {
+                java.time.Instant time;
+                Port lookup(Services services) {
+                    return services.require(Port.class);
+                }
+            }
+            """;
+
+    private static final String ASSEMBLY = """
+            import java.time.Instant;
+            class WorkerFactory {
+                Instant time;
+                Port create(Services services) {
+                    return services.require(Port.class);
+                }
+            }
+            """;
+
+    private static final String INTERNAL_TYPE = "package fixtures; class Worker {}";
+    private static final String SAME_NAME_OTHER_PACKAGE = "package unrelated; public class Worker {}";
+    private static final String USES_INTERNAL_TYPE = "package fixtures; public class Caller { Worker worker; }";
+
+    private static final int SHORT_BODY_BUDGET = 9;
+    private static final int MIN_REPEATED_NODES = 8;
+
+    @TempDir
+    Path root;
+
+    @Test
+    void distinguishesNestedLongMethodsFromSimpleMethods() throws IOException {
+        List<JavaRule> rules = List.of(new DeepNestingRule(1), new LongMethodLogicRule(SHORT_BODY_BUDGET));
+        write(WORKER_FILE, STRUCTURE);
+        assertEquals(Set.of(DeepNestingRule.RULE_ID, LongMethodLogicRule.RULE_ID), ruleIds(rules));
+        write(WORKER_FILE, SIMPLE_STRUCTURE);
+        assertEquals(Set.of(), ruleIds(rules));
+    }
+
+    @Test
+    void detectsRepeatedStatementWindowsEvenWhenTheMethodsReturnDifferentValues() throws IOException {
+        List<JavaRule> rules = List.of(new DuplicateLogicWindowRule(MIN_REPEATED_NODES));
+        write(WORKER_FILE, BODY_FRAGMENT.formatted(ORIGINAL_WORKER, APPLY_DISCOUNT));
+        write(OTHER_WORKER, BODY_FRAGMENT.formatted(SECOND_WORKER, ROUND_RESULT));
+        assertEquals(Set.of(DuplicateLogicWindowRule.RULE_ID), ruleIds(rules));
+        write(OTHER_WORKER, SIMPLE_STRUCTURE);
+        assertEquals(Set.of(), ruleIds(rules));
+    }
+
+    @Test
+    void distinguishesLookupInBusinessCodeFromExplicitAssembly() throws IOException {
+        List<JavaRule> rules = List.of(new GenericServiceLocatorRule(), new InlineQualifiedTypeRule());
+        write(WORKER_FILE, BINDINGS);
+        assertEquals(Set.of(GenericServiceLocatorRule.RULE_ID, InlineQualifiedTypeRule.RULE_ID), ruleIds(rules));
+        write(WORKER_FILE, ASSEMBLY);
+        assertEquals(Set.of(), ruleIds(rules));
+    }
+
+    @Test
+    void usesQualifiedNamesForDuplicateDeclarationsAndFindsUnreferencedInternalTypes() throws IOException {
+        List<JavaRule> rules = List.of(new DuplicateTopLevelTypeNameRule(), new UnusedPackagePrivateMainTypeRule());
+        write(WORKER_FILE, INTERNAL_TYPE);
+        write(OTHER_WORKER, INTERNAL_TYPE);
+        assertEquals(Set.of(DuplicateTopLevelTypeNameRule.RULE_ID, UnusedPackagePrivateMainTypeRule.RULE_ID),
+                ruleIds(rules));
+        write(OTHER_WORKER, SAME_NAME_OTHER_PACKAGE);
+        assertEquals(Set.of(UnusedPackagePrivateMainTypeRule.RULE_ID), ruleIds(rules));
+        write(OTHER_WORKER, USES_INTERNAL_TYPE);
+        assertEquals(Set.of(), ruleIds(rules));
+    }
+
+    private Set<String> ruleIds(List<JavaRule> rules) throws IOException {
+        return new JavaProjectAudit(new JavaRuleRegistry(rules)).audit(this.root).findings().stream()
+            .map(Finding::rule).collect(Collectors.toSet());
+    }
+
+    private void write(String file, String source) throws IOException {
+        Files.writeString(this.root.resolve(file), source);
+    }
+
+}
