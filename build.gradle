@@ -7,7 +7,7 @@ ext.junitBom = 'org.junit:junit-bom:6.0.3'
 
 allprojects {
     group = 'dev.vriege.java-lint'
-    version = '1.0.5'
+    version = '1.0.6'
 
     repositories {
         mavenCentral()

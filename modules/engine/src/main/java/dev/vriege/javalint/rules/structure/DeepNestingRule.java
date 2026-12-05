@@ -2,7 +2,9 @@
 
 package dev.vriege.javalint.rules.structure;
 
+import com.sun.source.tree.IfTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreeScanner;
 
@@ -30,6 +32,21 @@ public final class DeepNestingRule extends SourceRule {
             @Override
             public Void visitMethod(MethodTree node, Integer depth) {
                 return scan(node.getBody(), 0);
+            }
+
+            @Override
+            public Void visitIf(IfTree node, Integer depth) {
+                IfTree branch = node;
+                while (true) {
+                    scan(branch.getCondition(), depth);
+                    scan(branch.getThenStatement(), depth);
+                    StatementTree otherwise = branch.getElseStatement();
+                    if (!(otherwise instanceof IfTree alternative)) {
+                        return scan(otherwise, depth);
+                    }
+                    // A direct else-if is another branch at the same depth.
+                    branch = alternative;
+                }
             }
 
             @Override

@@ -51,6 +51,40 @@ class RuleCoverageTests {
             }
             """;
 
+    private static final String ELSE_IF_CHAIN = """
+            class Worker {
+                int work(int value) {
+                    if (value > 5) {
+                        return 1;
+                    } else if (value > 3) {
+                        return 2;
+                    } else if (value > 1) {
+                        return 3;
+                    }
+                    return 4;
+                }
+            }
+            """;
+
+    private static final String NESTED_ELSE_IF_BODY = """
+            class Worker {
+                int work(int value) {
+                    if (value > 5) {
+                        return 1;
+                    } else if (value > 3) {
+                        while (value > 3) {
+                            value--;
+                        }
+                    } else {
+                        if (value > 1) {
+                            return 3;
+                        }
+                    }
+                    return value;
+                }
+            }
+            """;
+
     private static final String BODY_FRAGMENT = """
             class %s {
                 int work(int value) {
@@ -102,6 +136,17 @@ class RuleCoverageTests {
         assertEquals(Set.of(DeepNestingRule.RULE_ID, LongMethodLogicRule.RULE_ID), ruleIds(rules));
         write(WORKER_FILE, SIMPLE_STRUCTURE);
         assertEquals(Set.of(), ruleIds(rules));
+    }
+
+    @Test
+    void countsAlternativeBranchesAtTheSameDepthAndChecksTheirBodies() throws IOException {
+        JavaRuleRegistry registry = new JavaRuleRegistry(List.of(new DeepNestingRule(1)));
+        JavaProjectAudit audit = new JavaProjectAudit(registry);
+        write(WORKER_FILE, ELSE_IF_CHAIN);
+        assertEquals(List.of(), audit.audit(this.root).findings());
+
+        write(WORKER_FILE, NESTED_ELSE_IF_BODY);
+        assertEquals(List.of(6L, 10L), audit.audit(this.root).findings().stream().map(Finding::line).toList());
     }
 
     @Test
