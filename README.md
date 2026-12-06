@@ -27,6 +27,10 @@ Minecraft imports belong in adapter source roots. Set the project-relative roots
 Gradle JavaLintTask property `minecraftAdapterRoots` or pass them after the report path
 in the standalone CLI. Each root applies only to its own subtree.
 
+The duplicate-constant rule compares string values from literals and concatenations
+that can be resolved from literal operands. Duplicate statement sequences are
+reported across blocks and for separate occurrences within a single block.
+
 ## Add a rule
 
 Extend `JavaRule` for cross-file checks or `SourceRule` for checks on each compilation unit. Register the rule once in `ProjectRules`. Give deterministic findings a file and location. Use review findings for cases where the parser can point to evidence but a maintainer needs to decide whether an abstraction fits.

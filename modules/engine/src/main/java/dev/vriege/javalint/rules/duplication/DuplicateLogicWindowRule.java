@@ -51,8 +51,8 @@ public final class DuplicateLogicWindowRule extends JavaRule {
             List<String> code = fingerprint(syntax, first);
             if (!code.isEmpty()) {
                 StatementTree start = statements.get(first);
-                Location original = windows.putIfAbsent(code, new Location(source, start, block));
-                if (original != null && original.block() != block) {
+                Location original = windows.putIfAbsent(code, new Location(source, start, block, first));
+                if (original != null && original.precedes(block, first, code.size())) {
                     report(context, source, start, message(context, original));
                     break;
                 }
@@ -100,7 +100,12 @@ public final class DuplicateLogicWindowRule extends JavaRule {
 
     }
 
-    private record Location(SourceFile source, StatementTree statement, BlockTree block) {
+    private record Location(SourceFile source, StatementTree statement, BlockTree block, int index) {
+
+        private boolean precedes(BlockTree currentBlock, int currentIndex, int statementCount) {
+            return this.block != currentBlock || currentIndex - this.index >= statementCount;
+        }
+
     }
 
 }

@@ -8,7 +8,10 @@ import java.util.Set;
 
 import javax.lang.model.element.Modifier;
 
+import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePathScanner;
@@ -41,13 +44,9 @@ public final class DuplicateConstantRule extends JavaRule {
                 @Override
                 public Void visitVariable(VariableTree node, Void unused) {
                     Tree.Kind owner = getCurrentPath().getParentPath().getLeaf().getKind();
-                    boolean constant = node.getModifiers().getFlags().containsAll(CONSTANT)
-                            || owner == Tree.Kind.INTERFACE;
-                    if (constant && node.getInitializer() instanceof LiteralTree literal && literal.getValue() != null
-                            && !serializationVersion(node, literal)) {
-                        Object value = literal.getValue();
-                        String name = value instanceof String ? null : node.getName().toString();
-                        Location original = declared.putIfAbsent(new Key(name, value), new Location(source, node));
+                    Key key = constantKey(node, owner);
+                    if (key != null) {
+                        Location original = declared.putIfAbsent(key, new Location(source, node));
                         if (original != null) {
                             report(context, source, node, MESSAGE.formatted(context.root().relativize(original.source().path()),
                                     original.source().line(original.node())));
@@ -59,8 +58,38 @@ public final class DuplicateConstantRule extends JavaRule {
         }
     }
 
-    private static boolean serializationVersion(VariableTree node, LiteralTree literal) {
-        return literal.getValue() instanceof Long && node.getName().contentEquals(SERIAL_VERSION_FIELD);
+    private static Key constantKey(VariableTree node, Tree.Kind owner) {
+        boolean constant = node.getModifiers().getFlags().containsAll(CONSTANT)
+                || owner == Tree.Kind.INTERFACE || owner == Tree.Kind.ANNOTATION_TYPE;
+        Object value = constant ? literalValue(node.getInitializer()) : null;
+        if (value == null || serializationVersion(node, value)) {
+            return null;
+        }
+        String name = value instanceof String ? null : node.getName().toString();
+        return new Key(name, value);
+    }
+
+    private static Object literalValue(ExpressionTree expression) {
+        return switch (expression) {
+            case LiteralTree literal -> literal.getValue();
+            case ParenthesizedTree group -> literalValue(group.getExpression());
+            case BinaryTree addition when addition.getKind() == Tree.Kind.PLUS -> stringConcatenation(addition);
+            case null, default -> null;
+        };
+    }
+
+    private static String stringConcatenation(BinaryTree addition) {
+        Object left = literalValue(addition.getLeftOperand());
+        Object right = literalValue(addition.getRightOperand());
+        // A numeric-only subtree requires type promotion and may overflow.
+        if (left == null || right == null || !(left instanceof String || right instanceof String)) {
+            return null;
+        }
+        return String.valueOf(left) + right;
+    }
+
+    private static boolean serializationVersion(VariableTree node, Object value) {
+        return value instanceof Long && node.getName().contentEquals(SERIAL_VERSION_FIELD);
     }
 
     private record Key(String name, Object value) {

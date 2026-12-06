@@ -102,6 +102,31 @@ class RuleCoverageTests {
     private static final String APPLY_DISCOUNT = "changed";
     private static final String ROUND_RESULT = "changed + 1";
 
+    private static final String REPEATED_IN_BLOCK = """
+            class Worker {
+                void work() {
+                    read();
+                    write();
+                    checkpoint();
+                    read();
+                    write();
+                    checkpoint();
+                }
+            }
+            """;
+
+    private static final String OVERLAPPING_WINDOWS = """
+            class Worker {
+                void work() {
+                    read();
+                    read();
+                    read();
+                    read();
+                }
+            }
+            """;
+
+    private static final long SAME_BLOCK_REPEAT_LINE = 6;
     private static final String BINDINGS = """
             class Worker {
                 java.time.Instant time;
@@ -159,6 +184,16 @@ class RuleCoverageTests {
         assertEquals(Set.of(DuplicateLogicWindowRule.RULE_ID), ruleIds(rules));
         write(OTHER_WORKER, SIMPLE_STRUCTURE);
         assertEquals(Set.of(), ruleIds(rules));
+    }
+
+    @Test
+    void reportsDisjointWindowsInOneBlockButIgnoresOverlappingOccurrences() throws IOException {
+        JavaRuleRegistry registry = new JavaRuleRegistry(List.of(new DuplicateLogicWindowRule(MIN_REPEATED_NODES)));
+        JavaProjectAudit audit = new JavaProjectAudit(registry);
+        write(WORKER_FILE, REPEATED_IN_BLOCK);
+        assertEquals(List.of(SAME_BLOCK_REPEAT_LINE), audit.audit(this.root).findings().stream().map(Finding::line).toList());
+        write(WORKER_FILE, OVERLAPPING_WINDOWS);
+        assertEquals(List.of(), audit.audit(this.root).findings());
     }
 
     @Test

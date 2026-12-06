@@ -34,7 +34,7 @@ class JavaProjectAuditTests {
 
     private static final String FIXTURE = """
             import java.util.List;
-import java.util.Set;
+            import java.util.Set;
             class First {
                 static final String LABEL = "shared caption";
                 String pick(String id) {
@@ -94,6 +94,22 @@ import java.util.Set;
                 private static final long serialVersionUID = 1L;
             }
             """;
+
+    private static final String COMPOSED_CONSTANTS = """
+            class First {
+                static final String AUDIT = "audit-true7";
+                static final String COUNT = "14 units";
+            }
+
+            @interface Second {
+                String REPEATED = ("audit" + '-') + true + 7;
+                String DIFFERENT = "audit-false" + 7;
+                String RUNTIME = System.getProperty("audit") + "true7";
+                String GROUPED = 7 + (7 + " units");
+            }
+            """;
+
+    private static final long COMPOSED_CONSTANT_LINE = 7;
 
     private static final String EXECUTABLE_LITERALS = """
             import java.util.function.Supplier;
@@ -162,6 +178,13 @@ import java.util.Set;
         Files.writeString(this.root.resolve(FIRST_FILE), SERIALIZABLE);
         AuditReport report = new JavaProjectAudit(ProjectRules.standard()).audit(this.root);
         assertTrue(report.findings().stream().noneMatch(finding -> finding.rule().equals(DuplicateConstantRule.RULE_ID)));
+    }
+
+    @Test
+    void comparesLiteralConcatenationToDeclaredValuesAcrossTypeKinds() throws IOException {
+        Files.writeString(this.root.resolve(FIRST_FILE), COMPOSED_CONSTANTS);
+        AuditReport report = new JavaProjectAudit(ProjectRules.standard()).audit(this.root);
+        assertEquals(List.of(COMPOSED_CONSTANT_LINE), lines(report, DuplicateConstantRule.RULE_ID));
     }
 
     @Test
