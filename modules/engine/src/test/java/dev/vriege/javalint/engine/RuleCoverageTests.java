@@ -27,6 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class RuleCoverageTests {
 
+    private static final List<Long> NESTED_ELSE_IF_FINDING_LINES = List.of(6L, 10L);
+
     private static final String WORKER_FILE = "Worker.java";
     private static final String OTHER_WORKER = "OtherWorker.java";
 
@@ -146,7 +148,7 @@ class RuleCoverageTests {
         assertEquals(List.of(), audit.audit(this.root).findings());
 
         write(WORKER_FILE, NESTED_ELSE_IF_BODY);
-        assertEquals(List.of(6L, 10L), audit.audit(this.root).findings().stream().map(Finding::line).toList());
+        assertEquals(NESTED_ELSE_IF_FINDING_LINES, audit.audit(this.root).findings().stream().map(Finding::line).toList());
     }
 
     @Test

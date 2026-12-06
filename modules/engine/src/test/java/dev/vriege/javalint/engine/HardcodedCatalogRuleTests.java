@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class HardcodedCatalogRuleTests {
 
+    private static final List<Long> VERSIONED_CATALOG_FINDING_LINES = List.of(2L, 4L);
+
     private static final String FIXTURE_FILE = "Catalog.java";
 
     private static final String VERSIONED_CATALOG = """
@@ -89,7 +91,7 @@ class HardcodedCatalogRuleTests {
     void reportsDistinctCatalogEntriesInDeclarationsAndExecutableCode() throws IOException {
         List<Finding> findings = audit(VERSIONED_CATALOG);
 
-        assertEquals(List.of(2L, 4L), findings.stream().map(Finding::line).toList());
+        assertEquals(VERSIONED_CATALOG_FINDING_LINES, findings.stream().map(Finding::line).toList());
         assertEquals(List.of(Severity.REVIEW, Severity.REVIEW), findings.stream().map(Finding::severity).toList());
     }
 
