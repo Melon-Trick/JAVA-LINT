@@ -19,12 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class CustomTestSourceSetTests {
+class JavaLintPluginTests {
 
     private static final String SETTINGS = "settings.gradle";
-    private static final String SETTINGS_CONTENT = "rootProject.name = 'custom-test-layout'";
+    private static final String SETTINGS_CONTENT = "rootProject.name = 'java-lint-plugin-fixture'";
     private static final String BUILD = "build.gradle";
-    private static final String BUILD_CONTENT = """
+    private static final String BASE_BUILD = """
             plugins {
                 id 'java'
                 id 'dev.vriege.java-lint'
@@ -33,6 +33,9 @@ class CustomTestSourceSetTests {
                 mavenCentral()
             }
             java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+            """;
+
+    private static final String DECLARATIONS_BUILD = BASE_BUILD + """
             def declarations = sourceSets.create('declarations')
             tasks.register('verifyDeclarations', Test) {
                 testClassesDirs = declarations.output.classesDirs
@@ -56,10 +59,18 @@ class CustomTestSourceSetTests {
     private static final String SINGLE_WORKER = "--max-workers=1";
     private static final String REPORT = "build/reports/java-lint/findings.json";
     private static final String AUDIT_TASK_PATH = ":" + JavaLintPlugin.AUDIT;
-    private static final String RESOURCES_BUILD = BUILD_CONTENT + "sourceSets.main.resources.srcDir('configuration')";
+    private static final String RESOURCES_BUILD = BASE_BUILD + "sourceSets.main.resources.srcDir('configuration')";
     private static final String SERVICE = "configuration/META-INF/services/example.Extension";
     private static final String PROVIDER = "example.FixtureSupport\n";
     private static final String EMPTY_SERVICE = "# no providers\n";
+
+    private static final String READINESS_FILE = "src/main/java/example/Readiness.java";
+    private static final String READINESS_SOURCE = "package example; public record Readiness(boolean available) {}";
+    private static final String SKIP_SONAR = "tasks.named('sonarlintMain') { onlyIf { false } }";
+    private static final String SONAR_PATH = ":sonarlintMain";
+    private static final String CHECK_PATH = ":" + JavaLintPlugin.CHECK;
+    private static final String EXCLUDE = "-x";
+    private static final String REQUIRED_ANALYSIS = "Required analysis did not run: ";
 
     @TempDir
     Path root;
@@ -67,10 +78,10 @@ class CustomTestSourceSetTests {
     @Test
     void derivesTheAnalysisRoleFromTheOwningGradleTestTask() throws IOException {
         write(SETTINGS, SETTINGS_CONTENT);
-        write(BUILD, BUILD_CONTENT);
+        write(BUILD, DECLARATIONS_BUILD);
         write(MAIN_FILE, MAIN_SOURCE);
         write(CUSTOM_FILE, CUSTOM_SOURCE);
-        BuildResult result = GradleRunner.create().withProjectDir(this.root.toFile()).withPluginClasspath()
+        BuildResult result = runner()
             .withArguments(JavaLintPlugin.AUDIT, SONAR_ROLE, SINGLE_WORKER).build();
         assertEquals(TaskOutcome.SUCCESS, result.task(AUDIT_TASK_PATH).getOutcome());
         assertTrue(Files.readString(this.root.resolve(REPORT)).contains(TestOnlyMainTypeRule.RULE_ID));
@@ -82,7 +93,7 @@ class CustomTestSourceSetTests {
         write(BUILD, RESOURCES_BUILD);
         write(MAIN_FILE, MAIN_SOURCE);
         write(SERVICE, PROVIDER);
-        GradleRunner runner = GradleRunner.create().withProjectDir(this.root.toFile()).withPluginClasspath()
+        GradleRunner runner = runner()
             .withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER);
 
         assertEquals(TaskOutcome.SUCCESS, runner.build().task(AUDIT_TASK_PATH).getOutcome());
@@ -93,6 +104,49 @@ class CustomTestSourceSetTests {
 
         assertEquals(TaskOutcome.SUCCESS, runner.build().task(AUDIT_TASK_PATH).getOutcome());
         assertTrue(Files.readString(this.root.resolve(REPORT)).contains(UnusedPackagePrivateMainTypeRule.RULE_ID));
+    }
+
+    @Test
+    void refusesToSkipSonarLintWhenMainSourcesArePresent() throws IOException {
+        GradleRunner runner = configuredBuild(BASE_BUILD + SKIP_SONAR);
+
+        BuildResult result = runner.buildAndFail();
+
+        assertEquals(TaskOutcome.SKIPPED, result.task(SONAR_PATH).getOutcome());
+        assertTrue(result.getOutput().contains(REQUIRED_ANALYSIS + SONAR_PATH));
+    }
+
+    @Test
+    void refusesToExcludeJavaLintFromCheck() throws IOException {
+        GradleRunner runner = configuredBuild(BASE_BUILD);
+
+        BuildResult result = runner.withArguments(JavaLintPlugin.CHECK, EXCLUDE, JavaLintPlugin.AUDIT, SINGLE_WORKER).buildAndFail();
+
+        assertTrue(result.getOutput().contains(REQUIRED_ANALYSIS + AUDIT_TASK_PATH));
+    }
+
+    @Test
+    void acceptsAnUpToDateCheckAndAnEmptyTestSourceSet() throws IOException {
+        GradleRunner runner = configuredBuild(BASE_BUILD);
+
+        BuildResult first = runner.build();
+        BuildResult second = runner.build();
+
+        assertEquals(TaskOutcome.SUCCESS, first.task(SONAR_PATH).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, first.task(CHECK_PATH).getOutcome());
+        assertEquals(TaskOutcome.UP_TO_DATE, second.task(AUDIT_TASK_PATH).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, second.task(CHECK_PATH).getOutcome());
+    }
+
+    private GradleRunner configuredBuild(String build) throws IOException {
+        write(SETTINGS, SETTINGS_CONTENT);
+        write(BUILD, build);
+        write(READINESS_FILE, READINESS_SOURCE);
+        return runner().withArguments(JavaLintPlugin.CHECK, SINGLE_WORKER);
+    }
+
+    private GradleRunner runner() {
+        return GradleRunner.create().withProjectDir(this.root.toFile()).withPluginClasspath();
     }
 
     private void write(String name, String content) throws IOException {

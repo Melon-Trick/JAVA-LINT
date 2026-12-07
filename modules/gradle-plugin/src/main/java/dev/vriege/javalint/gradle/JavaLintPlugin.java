@@ -25,7 +25,7 @@ public final class JavaLintPlugin implements Plugin<Project> {
 
     static final String AUDIT = "javaLint";
 
-    private static final String CHECK = "check";
+    static final String CHECK = "check";
 
     private static final String VERIFICATION = "verification";
 
@@ -49,7 +49,7 @@ public final class JavaLintPlugin implements Plugin<Project> {
             task.getRegistrationRoots().convention(List.of());
             task.getReport().set(root.getLayout().getBuildDirectory().file(REPORT));
         });
-        root.getTasks().named(CHECK).configure(check -> check.dependsOn(lint));
+        RequiredAnalysis.attach(root.getTasks().named(CHECK), lint);
         for (Project project : root.getAllprojects()) {
             project.getPlugins().withType(JavaPlugin.class, plugin -> connect(project, root, lint));
         }
