@@ -111,6 +111,34 @@ class JavaProjectAuditTests {
 
     private static final long COMPOSED_CONSTANT_LINE = 7;
 
+    private static final String NUMERIC_CONSTANTS = """
+            class First {
+                static final String INT_TOTAL = "14 units";
+                static final String CHAR_TOTAL = "66 tags";
+                static final String WRAPPED_TOTAL = "-2147483648 wrapped";
+                static final String LONG_TOTAL = "2147483648 widened";
+                static final String FLOAT_TOTAL = "1.6777216E7 rounded";
+                static final String DOUBLE_TOTAL = "1.6777217E7 precise";
+                static final String SIGNED_ZERO = "-0.0 signed";
+                static final int CAPACITY = 5;
+            }
+            interface Second {
+                String INT_RESULT = 7 + 7 + " units";
+                String CHAR_RESULT = 'A' + 1 + " tags";
+                String WRAPPED_RESULT = 2_147_483_647 + 1 + " wrapped";
+                String LONG_RESULT = 2_147_483_647 + 1L + " widened";
+                String FLOAT_RESULT = 16_777_216f + 1 + " rounded";
+                String DOUBLE_RESULT = 16_777_216f + 1d + " precise";
+                String ZERO_RESULT = -(+0.0f) + " signed";
+                int CAPACITY = 2 + 3;
+                String RUNTIME = Integer.parseInt("7") + 7 + " units";
+                String GROUPED = 7 + (7 + " units");
+                String NULL_OPERAND = null + " signed";
+            }
+            """;
+
+    private static final List<Long> FOLDED_CONSTANT_LINES = List.of(12L, 13L, 14L, 15L, 16L, 17L, 18L, 19L);
+
     private static final String EXECUTABLE_LITERALS = """
             import java.util.function.Supplier;
             class First {
@@ -185,6 +213,13 @@ class JavaProjectAuditTests {
         Files.writeString(this.root.resolve(FIRST_FILE), COMPOSED_CONSTANTS);
         AuditReport report = new JavaProjectAudit(ProjectRules.standard()).audit(this.root);
         assertEquals(List.of(COMPOSED_CONSTANT_LINE), lines(report, DuplicateConstantRule.RULE_ID));
+    }
+
+    @Test
+    void foldsNumericLiteralAdditionBeforeStringConversion() throws IOException {
+        Files.writeString(this.root.resolve(FIRST_FILE), NUMERIC_CONSTANTS);
+        AuditReport report = new JavaProjectAudit(ProjectRules.standard()).audit(this.root);
+        assertEquals(FOLDED_CONSTANT_LINES, lines(report, DuplicateConstantRule.RULE_ID));
     }
 
     @Test
