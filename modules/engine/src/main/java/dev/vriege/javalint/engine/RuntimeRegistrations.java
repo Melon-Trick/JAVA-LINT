@@ -44,9 +44,11 @@ final class RuntimeRegistrations {
     private RuntimeRegistrations() {
     }
 
-    static Map<String, Usage> read(List<Path> resources, Set<Path> tests, List<Path> roots) throws IOException {
+    static Map<String, Usage> read(List<Path> resources, Set<Path> tests, List<Path> roots,
+            Set<String> launchClasses) throws IOException {
         Map<RuntimeResourceKind, List<Resource>> byKind = classify(resources, tests, roots);
         Map<String, Usage> references = new HashMap<>();
+        launchClasses.forEach(name -> references.put(name, Usage.PRODUCTION));
         for (Resource service : byKind.getOrDefault(RuntimeResourceKind.SERVICE, List.of())) {
             readService(service, references);
         }

@@ -14,6 +14,7 @@ import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
+import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
@@ -62,6 +63,9 @@ public abstract class JavaLintTask extends DefaultTask {
     @Input
     public abstract ListProperty<String> getRegistrationRoots();
 
+    @Input
+    public abstract SetProperty<String> getLaunchClasses();
+
     @Internal
     public abstract DirectoryProperty getRoot();
 
@@ -79,7 +83,7 @@ public abstract class JavaLintTask extends DefaultTask {
         Set<Path> roots = getRegistrationRoots().get().stream().map(root::resolve).collect(Collectors.toUnmodifiableSet());
         AuditReport result = audit.audit(root, getSources().getFiles().stream().map(File::toPath).sorted().toList(),
                 paths(getTestSources()), new RegistrationInputs(paths(getRegistrationResources()),
-                        paths(getTestRegistrationResources()), roots));
+                        paths(getTestRegistrationResources()), roots, getLaunchClasses().get()));
         File report = getReport().get().getAsFile();
         AuditReportWriter.write(result, report.toPath());
         getLogger().lifecycle(SUMMARY.formatted(result.sourceFiles(), result.violations(), result.findings().size(), report));

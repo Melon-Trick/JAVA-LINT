@@ -3,12 +3,15 @@
 package dev.vriege.javalint.gradle;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.file.FileCollection;
+import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
@@ -47,10 +50,12 @@ public final class JavaLintPlugin implements Plugin<Project> {
             task.getRoot().set(root.getLayout().getProjectDirectory());
             task.getMinecraftAdapterRoots().convention(List.of());
             task.getRegistrationRoots().convention(List.of());
+            task.getLaunchClasses().convention(Set.of());
             task.getReport().set(root.getLayout().getBuildDirectory().file(REPORT));
         });
         RequiredAnalysis.attach(root.getTasks().named(CHECK), lint);
         for (Project project : root.getAllprojects()) {
+            lint.configure(task -> task.getLaunchClasses().addAll(project.provider(() -> launchClasses(project))));
             project.getPlugins().withType(JavaPlugin.class, plugin -> connect(project, root, lint));
         }
     }
@@ -75,6 +80,16 @@ public final class JavaLintPlugin implements Plugin<Project> {
             });
             SonarLintWiringRule.attach(project, root, CHECK, sourceSet);
         });
+    }
+
+    private static List<String> launchClasses(Project project) {
+        return project.getTasks().withType(JavaExec.class).stream()
+            .filter(JavaExec::getEnabled)
+            .map(task -> task.getMainClass().getOrNull())
+            .filter(Objects::nonNull)
+            .distinct()
+            .sorted()
+            .toList();
     }
 
     private static FileCollection registrationResources(SourceSet set) {

@@ -125,7 +125,7 @@ public final class JavaProjectAudit {
         List<Path> resourceRoots = validateInputs(root, directories).stream()
             .sorted(Comparator.comparingInt(Path::getNameCount).reversed()).toList();
         Map<String, Usage> registrations = RuntimeRegistrations.read(validateInputs(root, List.copyOf(resources.resources())),
-                Set.copyOf(validateInputs(root, List.copyOf(resources.testResources()))), resourceRoots);
+                Set.copyOf(validateInputs(root, List.copyOf(resources.testResources()))), resourceRoots, resources.launchClasses());
         return new TopLevelTypes(sources, test, registrations);
     }
 
