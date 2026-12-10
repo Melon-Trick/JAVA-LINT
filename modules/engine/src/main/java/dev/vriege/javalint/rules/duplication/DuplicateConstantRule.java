@@ -8,12 +8,7 @@ import java.util.Set;
 
 import javax.lang.model.element.Modifier;
 
-import com.sun.source.tree.BinaryTree;
-import com.sun.source.tree.ExpressionTree;
-import com.sun.source.tree.LiteralTree;
-import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePathScanner;
 
@@ -62,70 +57,12 @@ public final class DuplicateConstantRule extends JavaRule {
     private static Key constantKey(VariableTree node, Tree.Kind owner) {
         boolean constant = node.getModifiers().getFlags().containsAll(CONSTANT)
                 || owner == Tree.Kind.INTERFACE || owner == Tree.Kind.ANNOTATION_TYPE;
-        Object value = constant ? literalValue(node.getInitializer()) : null;
+        Object value = constant ? ConstantExpression.value(node.getInitializer()) : null;
         if (value == null || serializationVersion(node, value)) {
             return null;
         }
         String name = value instanceof String ? null : node.getName().toString();
         return new Key(name, value);
-    }
-
-    private static Object literalValue(ExpressionTree expression) {
-        return switch (expression) {
-            case LiteralTree literal -> literal.getValue();
-            case ParenthesizedTree group -> literalValue(group.getExpression());
-            case BinaryTree addition when addition.getKind() == Tree.Kind.PLUS -> add(addition);
-            case UnaryTree sign when sign.getKind() == Tree.Kind.UNARY_PLUS -> numericValue(literalValue(sign.getExpression()));
-            case UnaryTree sign when sign.getKind() == Tree.Kind.UNARY_MINUS -> negate(numericValue(literalValue(sign.getExpression())));
-            case null, default -> null;
-        };
-    }
-
-    private static Object add(BinaryTree addition) {
-        Object left = literalValue(addition.getLeftOperand());
-        Object right = literalValue(addition.getRightOperand());
-        if (left == null || right == null) {
-            return null;
-        }
-        if (left instanceof String || right instanceof String) {
-            return String.valueOf(left) + right;
-        }
-        return addNumbers(numericValue(left), numericValue(right));
-    }
-
-    private static Number numericValue(Object value) {
-        return switch (value) {
-            case Number number -> number;
-            case Character character -> Integer.valueOf(character);
-            case null, default -> null;
-        };
-    }
-
-    private static Number negate(Number value) {
-        return switch (value) {
-            case Double number -> -number.doubleValue();
-            case Float number -> -number.floatValue();
-            case Long number -> -number.longValue();
-            case Number number -> -number.intValue();
-            case null -> null;
-        };
-    }
-
-    private static Number addNumbers(Number left, Number right) {
-        if (left == null || right == null) {
-            return null;
-        }
-        // Java promotes operands at each addition, before any enclosing string conversion.
-        if (left instanceof Double || right instanceof Double) {
-            return left.doubleValue() + right.doubleValue();
-        }
-        if (left instanceof Float || right instanceof Float) {
-            return left.floatValue() + right.floatValue();
-        }
-        if (left instanceof Long || right instanceof Long) {
-            return left.longValue() + right.longValue();
-        }
-        return left.intValue() + right.intValue();
     }
 
     private static boolean serializationVersion(VariableTree node, Object value) {

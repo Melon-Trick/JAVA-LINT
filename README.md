@@ -27,10 +27,13 @@ Minecraft imports belong in adapter source roots. Set the project-relative roots
 Gradle JavaLintTask property `minecraftAdapterRoots` or pass them after the report path
 in the standalone CLI. Each root applies only to its own subtree.
 
-The duplicate-constant rule compares literal values and folds literal addition
-and unary signs. In a concatenation it applies Java's numeric promotions at
-each addition before converting the result to text. Calls and unresolved names
-stay outside this comparison. Duplicate statement sequences are reported across
+The duplicate-constant rule compares literal values and evaluates literal
+arithmetic, integer bitwise operations and shifts, unary signs and complements,
+and primitive casts. For example, `1 << 8` matches `256`, and
+`(byte) 383 + " octets"` matches `"127 octets"`. Numeric promotions and overflow
+follow Java at each operator before any enclosing string conversion. Calls,
+unresolved names, conditional expressions and integer division by zero stay
+outside this comparison. Duplicate statement sequences are reported across
 blocks and for separate occurrences within a single block.
 
 ## Add a rule
