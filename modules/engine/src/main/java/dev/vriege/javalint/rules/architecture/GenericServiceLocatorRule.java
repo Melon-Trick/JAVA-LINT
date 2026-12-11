@@ -5,8 +5,12 @@ package dev.vriege.javalint.rules.architecture;
 import java.util.Set;
 
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
@@ -40,7 +44,7 @@ public final class GenericServiceLocatorRule extends SourceRule {
                 if (node.getMethodSelect() instanceof MemberSelectTree select
                         && LOOKUPS.contains(select.getIdentifier().toString())
                         && node.getArguments().stream().anyMatch(GenericServiceLocatorRule::typeArgument)
-                        && !assembly(getCurrentPath())) {
+                        && !assembly(getCurrentPath(), select.getExpression())) {
                     report(context, source, node, MESSAGE);
                 }
                 return super.visitMethodInvocation(node, unused);
@@ -52,14 +56,34 @@ public final class GenericServiceLocatorRule extends SourceRule {
         return argument instanceof MemberSelectTree member && member.getIdentifier().contentEquals(CLASS_LITERAL);
     }
 
-    private static boolean assembly(TreePath path) {
+    private static boolean assembly(TreePath path, ExpressionTree receiver) {
+        if (!(unparenthesized(receiver) instanceof IdentifierTree identifier)) {
+            return false;
+        }
+        MethodTree enclosingMethod = null;
         for (Tree tree : path) {
+            if (tree.getKind() == Tree.Kind.LAMBDA_EXPRESSION) {
+                return false;
+            }
+            if (tree instanceof MethodTree method) {
+                enclosingMethod = method;
+            }
             if (tree instanceof ClassTree type) {
                 String name = type.getSimpleName().toString();
-                return ASSEMBLY_SUFFIXES.stream().anyMatch(name::endsWith);
+                return enclosingMethod != null && ASSEMBLY_SUFFIXES.stream().anyMatch(name::endsWith)
+                        && enclosingMethod.getParameters().stream()
+                            .anyMatch(parameter -> parameter.getName().contentEquals(identifier.getName()));
             }
         }
         return false;
+    }
+
+    private static ExpressionTree unparenthesized(ExpressionTree expression) {
+        ExpressionTree receiver = expression;
+        while (receiver instanceof ParenthesizedTree parentheses) {
+            receiver = parentheses.getExpression();
+        }
+        return receiver;
     }
 
 }

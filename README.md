@@ -36,6 +36,10 @@ unresolved names, conditional expressions and integer division by zero stay
 outside this comparison. Duplicate statement sequences are reported across
 blocks and for separate occurrences within a single block.
 
+The service-locator rule permits direct lookups on assembly method parameters
+in assembly types. Lookups on stored registries and calls inside callbacks
+remain review findings even within an assembly type.
+
 ## Add a rule
 
 Extend `JavaRule` for cross-file checks or `SourceRule` for checks on each compilation unit. Register the rule once in `ProjectRules`. Give deterministic findings a file and location. Use review findings for cases where the parser can point to evidence but a maintainer needs to decide whether an abstraction fits.

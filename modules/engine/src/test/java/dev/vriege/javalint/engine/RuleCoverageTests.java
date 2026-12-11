@@ -146,6 +146,27 @@ class RuleCoverageTests {
             }
             """;
 
+    private static final String RETAINED_AND_DEFERRED_LOOKUPS = """
+            class WorkerFactory {
+                Services services;
+
+                Port retained() {
+                    return this.services.require(Port.class);
+                }
+                Port implicitField() {
+                    return services.require(Port.class);
+                }
+                Supplier<Port> deferred(Services services) {
+                    return () -> services.require(Port.class);
+                }
+                Worker create(Services services) {
+                    return new Worker(services.require(Port.class));
+                }
+            }
+            """;
+
+    private static final List<Long> NON_ASSEMBLY_LOOKUP_LINES = List.of(5L, 8L, 11L);
+
     private static final String INTERNAL_TYPE = "package fixtures; class Worker {}";
     private static final String SAME_NAME_OTHER_PACKAGE = "package unrelated; public class Worker {}";
     private static final String USES_INTERNAL_TYPE = "package fixtures; public class Caller { Worker worker; }";
@@ -203,6 +224,15 @@ class RuleCoverageTests {
         assertEquals(Set.of(GenericServiceLocatorRule.RULE_ID, InlineQualifiedTypeRule.RULE_ID), ruleIds(rules));
         write(WORKER_FILE, ASSEMBLY);
         assertEquals(Set.of(), ruleIds(rules));
+    }
+
+    @Test
+    void reportsRetainedAndDeferredLookupsInAssemblyTypes() throws IOException {
+        List<JavaRule> rules = List.of(new GenericServiceLocatorRule());
+        write(WORKER_FILE, RETAINED_AND_DEFERRED_LOOKUPS);
+        JavaProjectAudit audit = new JavaProjectAudit(new JavaRuleRegistry(rules));
+        List<Long> lines = audit.audit(this.root).findings().stream().map(Finding::line).toList();
+        assertEquals(NON_ASSEMBLY_LOOKUP_LINES, lines);
     }
 
     @Test
