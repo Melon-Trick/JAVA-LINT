@@ -22,6 +22,7 @@ import dev.vriege.javalint.rules.architecture.UnusedPackagePrivateMainTypeRule;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JavaLintPluginTests {
@@ -98,9 +99,17 @@ class JavaLintPluginTests {
 
     private static final String CLASSPATH_BUILD = BASE_BUILD + """
             sourceSets.create('unlinked')
+            def inherited = sourceSets.create('inherited')
+            inherited.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+            def replaced = sourceSets.create('replaced')
             dependencies {
                 compileOnly files('contract/classes')
+                replacedCompileOnly files('contract/classes')
+                if (providers.gradleProperty('unavailableContract').isPresent()) {
+                    compileOnly 'example.offline:unavailable:1.0'
+                }
             }
+            replaced.compileClasspath = files()
             """;
 
     private static final String DEPENDENCY_ROOT = "contract";
@@ -124,8 +133,16 @@ class JavaLintPluginTests {
 
     private static final String LINKED_EXTENSION = "src/main/java/example/Linked.java";
     private static final String UNLINKED_EXTENSION = "src/unlinked/java/example/Unlinked.java";
+    private static final String INHERITED_EXTENSION = "src/inherited/java/example/Inherited.java";
+    private static final String REPLACED_EXTENSION = "src/replaced/java/example/Replaced.java";
     private static final String LINKED_NAME = "Linked";
     private static final String UNLINKED_NAME = "Unlinked";
+    private static final String INHERITED_NAME = "Inherited";
+    private static final String REPLACED_NAME = "Replaced";
+    private static final String COMPILE_MAIN_TASK = ":compileJava";
+    private static final String COMPILE_INHERITED_TASK = ":compileInheritedJava";
+    private static final String OFFLINE = "--offline";
+    private static final String UNAVAILABLE_CONTRACT = "-PunavailableContract";
     private static final String EXTENSION = """
             package example;
             import library.Contract;
@@ -248,17 +265,39 @@ class JavaLintPluginTests {
         write(BUILD, CLASSPATH_BUILD);
         write(LINKED_EXTENSION, EXTENSION);
         write(UNLINKED_EXTENSION, EXTENSION.replace(LINKED_NAME, UNLINKED_NAME));
+        write(INHERITED_EXTENSION, EXTENSION.replace(LINKED_NAME, INHERITED_NAME));
+        write(REPLACED_EXTENSION, EXTENSION.replace(LINKED_NAME, REPLACED_NAME));
         compileContract(DEPENDENCY);
 
         GradleRunner runner = runner().withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER);
-        assertEquals(TaskOutcome.SUCCESS, runner.build().task(AUDIT_TASK_PATH).getOutcome());
-        assertEquals(NON_ASSEMBLY_LINES, serviceLookups(LINKED_EXTENSION));
-        assertEquals(ALL_LOOKUP_LINES, serviceLookups(UNLINKED_EXTENSION));
-        assertEquals(TaskOutcome.UP_TO_DATE, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+        assertEffectiveClasspath(runner);
+        assertUnavailableDependency(runner);
 
         compileContract(DEPENDENCY.replace(CONTRACT_PARAMETER, DIFFERENT_PARAMETER));
-        assertEquals(TaskOutcome.SUCCESS, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS,
+                runner.withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER).build().task(AUDIT_TASK_PATH).getOutcome());
         assertEquals(ALL_LOOKUP_LINES, serviceLookups(LINKED_EXTENSION));
+        assertEquals(ALL_LOOKUP_LINES, serviceLookups(INHERITED_EXTENSION));
+    }
+
+    private void assertEffectiveClasspath(GradleRunner runner) throws IOException {
+        BuildResult initial = runner.build();
+        assertEquals(TaskOutcome.SUCCESS, initial.task(AUDIT_TASK_PATH).getOutcome());
+        assertNull(initial.task(COMPILE_MAIN_TASK));
+        assertNull(initial.task(COMPILE_INHERITED_TASK));
+        assertEquals(NON_ASSEMBLY_LINES, serviceLookups(LINKED_EXTENSION));
+        assertEquals(ALL_LOOKUP_LINES, serviceLookups(UNLINKED_EXTENSION));
+        assertEquals(NON_ASSEMBLY_LINES, serviceLookups(INHERITED_EXTENSION));
+        assertEquals(ALL_LOOKUP_LINES, serviceLookups(REPLACED_EXTENSION));
+        assertEquals(TaskOutcome.UP_TO_DATE, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+    }
+
+    private void assertUnavailableDependency(GradleRunner runner) throws IOException {
+        BuildResult unavailable = runner.withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER, OFFLINE,
+                UNAVAILABLE_CONTRACT).build();
+        assertEquals(TaskOutcome.SUCCESS, unavailable.task(AUDIT_TASK_PATH).getOutcome());
+        assertEquals(NON_ASSEMBLY_LINES, serviceLookups(LINKED_EXTENSION));
+        assertEquals(ALL_LOOKUP_LINES, serviceLookups(INHERITED_EXTENSION));
     }
 
     private void compileContract(String source) throws IOException {

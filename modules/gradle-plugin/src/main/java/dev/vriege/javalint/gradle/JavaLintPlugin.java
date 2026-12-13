@@ -2,6 +2,7 @@
 
 package dev.vriege.javalint.gradle;
 
+import java.io.File;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -9,6 +10,8 @@ import java.util.Set;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.Task;
+import org.gradle.api.artifacts.ResolveException;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.file.FileCollection;
@@ -85,6 +88,7 @@ public final class JavaLintPlugin implements Plugin<Project> {
         FileCollection sourceFiles = sources(sourceSet);
         task.getSources().from(sourceFiles);
         task.getSourceClassPaths().add(new SourceSetClassPath(sourceFiles, dependencies(project, sourceSet)));
+        task.mustRunAfter(project.provider(() -> classpathProducers(sourceSet, task)));
         task.getRegistrationResources().from(registrationResources(sourceSet));
         task.getRegistrationRoots().addAll(sourceSet.getResources().getSourceDirectories().getElements()
             .map(directories -> directories.stream().map(directory -> root.relativePath(directory.getAsFile()))
@@ -92,12 +96,38 @@ public final class JavaLintPlugin implements Plugin<Project> {
     }
 
     private static FileCollection dependencies(Project project, SourceSet sourceSet) {
-        return project.getConfigurations().getByName(sourceSet.getCompileClasspathConfigurationName()).getIncoming()
+        FileCollection fallback = project.getConfigurations().getByName(sourceSet.getCompileClasspathConfigurationName())
+            .getIncoming()
             .artifactView(view -> {
-                // Project declarations are already indexed from source.
                 view.componentFilter(component -> !(component instanceof ProjectComponentIdentifier));
                 view.setLenient(true);
-            }).getFiles();
+            })
+            .getFiles();
+        // Keep the source set's classpath order without scheduling its compile tasks.
+        return project.files(project.provider(() -> resolveDependencies(sourceSet, fallback)));
+    }
+
+    private static Set<File> resolveDependencies(SourceSet sourceSet, FileCollection fallback) {
+        try {
+            return sourceSet.getCompileClasspath().getFiles();
+        }
+        catch (ResolveException _) {
+            return fallback.getFiles();
+        }
+    }
+
+    private static Set<? extends Task> classpathProducers(SourceSet sourceSet, Task audit) {
+        try {
+            return sourceSet.getCompileClasspath().getBuildDependencies().getDependencies(audit);
+        }
+        catch (GradleException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ResolveException) {
+                    return Set.of();
+                }
+            }
+            throw failure;
+        }
     }
 
     private static List<String> launchClasses(Project project) {
