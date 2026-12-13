@@ -167,6 +167,82 @@ class RuleCoverageTests {
 
     private static final List<Long> NON_ASSEMBLY_LOOKUP_LINES = List.of(5L, 8L, 11L);
 
+    private static final String WORKER_FACTORY_FILE = "WorkerFactory.java";
+
+    private static final String WORKER_ASSEMBLY_FILE = "WorkerAssembly.java";
+
+    private static final String OTHER_OPERATIONS_FILE = "OtherOperations.java";
+
+    private static final String SERVICES_FILE = "factories/Services.java";
+
+    private static final String OTHER_SERVICES_FILE = "unrelated/Services.java";
+
+    private static final String FACTORY_SERVICE_CONTRACT = """
+            package factories;
+            public interface Services {
+                <T> T require(Class<T> type);
+            }
+            """;
+
+    private static final String UNRELATED_SERVICE_CONTRACT = """
+            package unrelated;
+            public interface Services {
+                <T> T require(Class<T> type);
+            }
+            """;
+
+    private static final String WORKER_FACTORY = """
+            package factories;
+            public interface WorkerFactory {
+                Object create(Services services);
+                java.util.function.Supplier<Object> deferred(Services services);
+            }
+            """;
+
+    private static final String WORKER_ASSEMBLY = """
+            package factories;
+            public abstract class WorkerAssembly implements WorkerFactory {
+                protected abstract Object configuration(Services services);
+            }
+            """;
+
+    private static final String OTHER_OPERATIONS = """
+            package unrelated;
+            public interface OtherOperations {
+                Object create(Services services);
+            }
+            """;
+
+    private static final String FEATURE_WITH_ASSEMBLY_CONTRACTS = """
+            package app;
+            import factories.Services;
+            import factories.WorkerAssembly;
+            import unrelated.OtherOperations;
+            final class WorkerFeature extends WorkerAssembly implements OtherOperations {
+                Services retained;
+                @Override public Object create(Services services) {
+                    return services.require(Object.class);
+                }
+                @Override protected Object configuration(Services services) {
+                    return services.require(Object.class);
+                }
+                @Override public java.util.function.Supplier<Object> deferred(Services services) {
+                    return () -> services.require(Object.class);
+                }
+                @Override public Object create(unrelated.Services services) {
+                    return services.require(Object.class);
+                }
+                Object unrelated(Services services) {
+                    return services.require(Object.class);
+                }
+                Object retained() {
+                    return this.retained.require(Object.class);
+                }
+            }
+            """;
+
+    private static final List<Long> INHERITED_NON_ASSEMBLY_LOOKUP_LINES = List.of(14L, 17L, 20L, 23L);
+
     private static final String INTERNAL_TYPE = "package fixtures; class Worker {}";
     private static final String SAME_NAME_OTHER_PACKAGE = "package unrelated; public class Worker {}";
     private static final String USES_INTERNAL_TYPE = "package fixtures; public class Caller { Worker worker; }";
@@ -236,6 +312,20 @@ class RuleCoverageTests {
     }
 
     @Test
+    void recognizesOverriddenAssemblyContractsWithoutExemptingOtherLookups() throws IOException {
+        write(SERVICES_FILE, FACTORY_SERVICE_CONTRACT);
+        write(OTHER_SERVICES_FILE, UNRELATED_SERVICE_CONTRACT);
+        write(WORKER_FACTORY_FILE, WORKER_FACTORY);
+        write(WORKER_ASSEMBLY_FILE, WORKER_ASSEMBLY);
+        write(OTHER_OPERATIONS_FILE, OTHER_OPERATIONS);
+        write(WORKER_FILE, FEATURE_WITH_ASSEMBLY_CONTRACTS);
+
+        JavaProjectAudit audit = new JavaProjectAudit(new JavaRuleRegistry(List.of(new GenericServiceLocatorRule())));
+        List<Long> lines = audit.audit(this.root).findings().stream().map(Finding::line).toList();
+        assertEquals(INHERITED_NON_ASSEMBLY_LOOKUP_LINES, lines);
+    }
+
+    @Test
     void usesQualifiedNamesForDuplicateDeclarationsAndFindsUnreferencedInternalTypes() throws IOException {
         List<JavaRule> rules = List.of(new DuplicateTopLevelTypeNameRule(), new UnusedPackagePrivateMainTypeRule());
         write(WORKER_FILE, INTERNAL_TYPE);
@@ -254,7 +344,9 @@ class RuleCoverageTests {
     }
 
     private void write(String file, String source) throws IOException {
-        Files.writeString(this.root.resolve(file), source);
+        Path target = this.root.resolve(file);
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, source);
     }
 
 }

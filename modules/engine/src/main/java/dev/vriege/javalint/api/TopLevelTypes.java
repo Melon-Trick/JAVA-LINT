@@ -109,9 +109,7 @@ public final class TopLevelTypes {
         private static final Set<Modifier> PUBLIC_API = Set.of(Modifier.PUBLIC, Modifier.PROTECTED);
 
         private String qualifiedName() {
-            Tree packageName = this.source.tree().getPackageName();
-            return packageName == null ? this.node.getSimpleName().toString()
-                : packageName.toString() + '.' + this.node.getSimpleName();
+            return this.source.qualifiedName(this.node.getSimpleName().toString());
         }
 
         public boolean packagePrivate() {

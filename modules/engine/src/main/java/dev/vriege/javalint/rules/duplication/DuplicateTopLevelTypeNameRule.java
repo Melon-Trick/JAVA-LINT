@@ -19,8 +19,6 @@ public final class DuplicateTopLevelTypeNameRule extends JavaRule {
 
     private static final String MESSAGE = "A top-level type with this qualified name already exists at %s.";
 
-    private static final String DOT = ".";
-
     public DuplicateTopLevelTypeNameRule() {
         super(RULE_ID, Severity.VIOLATION);
     }
@@ -31,8 +29,7 @@ public final class DuplicateTopLevelTypeNameRule extends JavaRule {
         for (SourceFile source : context.sources()) {
             for (Tree declaration : source.tree().getTypeDecls()) {
                 if (declaration instanceof ClassTree type && !type.getSimpleName().isEmpty()) {
-                    String name = source.tree().getPackageName() == null ? type.getSimpleName().toString()
-                            : source.tree().getPackageName() + DOT + type.getSimpleName();
+                    String name = source.qualifiedName(type.getSimpleName().toString());
                     SourceFile previous = names.putIfAbsent(name, source);
                     if (previous != null) {
                         report(context, source, type, MESSAGE.formatted(context.root().relativize(previous.path())));

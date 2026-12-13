@@ -16,19 +16,17 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 
 import dev.vriege.javalint.api.Finding.Severity;
+import dev.vriege.javalint.api.JavaRule;
 import dev.vriege.javalint.api.RuleContext;
 import dev.vriege.javalint.api.SourceFile;
-import dev.vriege.javalint.rules.SourceRule;
 
-public final class GenericServiceLocatorRule extends SourceRule {
+public final class GenericServiceLocatorRule extends JavaRule {
 
     public static final String RULE_ID = "generic-service-locator";
 
     private static final String MESSAGE = "Review this service lookup. Prefer an explicit dependency outside assembly code.";
 
     private static final Set<String> LOOKUPS = Set.of("getService", "getBean", "getInstance", "require", "resolve");
-
-    private static final Set<String> ASSEMBLY_SUFFIXES = Set.of("Bootstrap", "Services", "Assembly", "Factory");
 
     private static final String CLASS_LITERAL = "class";
 
@@ -37,14 +35,21 @@ public final class GenericServiceLocatorRule extends SourceRule {
     }
 
     @Override
-    protected void evaluate(RuleContext context, SourceFile source) {
+    public void evaluate(RuleContext context) {
+        AssemblyContracts contracts = new AssemblyContracts(context.typeUsage().declarations());
+        for (SourceFile source : context.sources()) {
+            scan(context, source, contracts);
+        }
+    }
+
+    private void scan(RuleContext context, SourceFile source, AssemblyContracts contracts) {
         new TreePathScanner<Void, Void>() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
                 if (node.getMethodSelect() instanceof MemberSelectTree select
                         && LOOKUPS.contains(select.getIdentifier().toString())
                         && node.getArguments().stream().anyMatch(GenericServiceLocatorRule::typeArgument)
-                        && !assembly(getCurrentPath(), select.getExpression())) {
+                        && !assembly(getCurrentPath(), select.getExpression(), source, contracts)) {
                     report(context, source, node, MESSAGE);
                 }
                 return super.visitMethodInvocation(node, unused);
@@ -56,7 +61,8 @@ public final class GenericServiceLocatorRule extends SourceRule {
         return argument instanceof MemberSelectTree member && member.getIdentifier().contentEquals(CLASS_LITERAL);
     }
 
-    private static boolean assembly(TreePath path, ExpressionTree receiver) {
+    private static boolean assembly(TreePath path, ExpressionTree receiver, SourceFile source,
+            AssemblyContracts contracts) {
         if (!(unparenthesized(receiver) instanceof IdentifierTree identifier)) {
             return false;
         }
@@ -69,10 +75,9 @@ public final class GenericServiceLocatorRule extends SourceRule {
                 enclosingMethod = method;
             }
             if (tree instanceof ClassTree type) {
-                String name = type.getSimpleName().toString();
-                return enclosingMethod != null && ASSEMBLY_SUFFIXES.stream().anyMatch(name::endsWith)
-                        && enclosingMethod.getParameters().stream()
-                            .anyMatch(parameter -> parameter.getName().contentEquals(identifier.getName()));
+                return enclosingMethod != null && enclosingMethod.getParameters().stream()
+                    .anyMatch(parameter -> parameter.getName().contentEquals(identifier.getName()))
+                        && contracts.includes(source, type, enclosingMethod);
             }
         }
         return false;
