@@ -5,6 +5,10 @@ package dev.vriege.javalint.gradle;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Pattern;
+
+import javax.tools.ToolProvider;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
@@ -12,6 +16,7 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import dev.vriege.javalint.rules.architecture.GenericServiceLocatorRule;
 import dev.vriege.javalint.rules.architecture.TestOnlyMainTypeRule;
 import dev.vriege.javalint.rules.architecture.UnusedPackagePrivateMainTypeRule;
 
@@ -90,6 +95,57 @@ class JavaLintPluginTests {
     private static final String CHECK_PATH = ":" + JavaLintPlugin.CHECK;
     private static final String EXCLUDE = "-x";
     private static final String REQUIRED_ANALYSIS = "Required analysis did not run: ";
+
+    private static final String CLASSPATH_BUILD = BASE_BUILD + """
+            sourceSets.create('unlinked')
+            dependencies {
+                compileOnly files('contract/classes')
+            }
+            """;
+
+    private static final String DEPENDENCY_ROOT = "contract";
+    private static final String DEPENDENCY_SOURCE = DEPENDENCY_ROOT + "/Contract.java";
+    private static final String DEPENDENCY_CLASSES = DEPENDENCY_ROOT + "/classes";
+    private static final String COMPILER_OUTPUT = "-d";
+    private static final String DEPENDENCY = """
+            package library;
+            abstract class ProjectFactory {
+                protected abstract Runnable create(String[] labels, Contract.Registry services);
+                protected abstract Runnable defer(Contract.Registry services);
+            }
+            public abstract class Contract extends ProjectFactory {
+                public interface Registry {
+                    <T> T require(Class<T> type);
+                }
+            }
+            """;
+    private static final String CONTRACT_PARAMETER = "String[] labels";
+    private static final String DIFFERENT_PARAMETER = "Object[] labels";
+
+    private static final String LINKED_EXTENSION = "src/main/java/example/Linked.java";
+    private static final String UNLINKED_EXTENSION = "src/unlinked/java/example/Unlinked.java";
+    private static final String LINKED_NAME = "Linked";
+    private static final String UNLINKED_NAME = "Unlinked";
+    private static final String EXTENSION = """
+            package example;
+            import library.Contract;
+            public final class Linked extends Contract {
+                @Override
+                protected Runnable create(String[] labels, Contract.Registry services) {
+                    return services.require(Runnable.class);
+                }
+                @Override
+                protected Runnable defer(Contract.Registry services) {
+                    return () -> services.require(Runnable.class).run();
+                }
+                private Runnable helper(Contract.Registry services) {
+                    return services.require(Runnable.class);
+                }
+            }
+            """;
+    private static final List<String> NON_ASSEMBLY_LINES = List.of("10", "13");
+    private static final List<String> ALL_LOOKUP_LINES = List.of("6", "10", "13");
+    private static final String LOOKUP_RECORD = "\"rule\"\\s*:\\s*\"%s\"[^}]+\"file\"\\s*:\\s*\"%s\"[^}]+\"line\"\\s*:\\s*(\\d+)";
 
     @TempDir
     Path root;
@@ -184,6 +240,39 @@ class JavaLintPluginTests {
         assertEquals(TaskOutcome.SUCCESS, first.task(CHECK_PATH).getOutcome());
         assertEquals(TaskOutcome.UP_TO_DATE, second.task(AUDIT_TASK_PATH).getOutcome());
         assertEquals(TaskOutcome.SUCCESS, second.task(CHECK_PATH).getOutcome());
+    }
+
+    @Test
+    void recognizesCompiledFactoryMethodsOnlyInTheirSourceSetAndRechecksChangedDependencies() throws IOException {
+        write(SETTINGS, SETTINGS_CONTENT);
+        write(BUILD, CLASSPATH_BUILD);
+        write(LINKED_EXTENSION, EXTENSION);
+        write(UNLINKED_EXTENSION, EXTENSION.replace(LINKED_NAME, UNLINKED_NAME));
+        compileContract(DEPENDENCY);
+
+        GradleRunner runner = runner().withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER);
+        assertEquals(TaskOutcome.SUCCESS, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+        assertEquals(NON_ASSEMBLY_LINES, serviceLookups(LINKED_EXTENSION));
+        assertEquals(ALL_LOOKUP_LINES, serviceLookups(UNLINKED_EXTENSION));
+        assertEquals(TaskOutcome.UP_TO_DATE, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+
+        compileContract(DEPENDENCY.replace(CONTRACT_PARAMETER, DIFFERENT_PARAMETER));
+        assertEquals(TaskOutcome.SUCCESS, runner.build().task(AUDIT_TASK_PATH).getOutcome());
+        assertEquals(ALL_LOOKUP_LINES, serviceLookups(LINKED_EXTENSION));
+    }
+
+    private void compileContract(String source) throws IOException {
+        write(DEPENDENCY_SOURCE, source);
+        Path classes = Files.createDirectories(this.root.resolve(DEPENDENCY_CLASSES));
+        int status = ToolProvider.getSystemJavaCompiler().run(null, null, null, COMPILER_OUTPUT, classes.toString(),
+                this.root.resolve(DEPENDENCY_SOURCE).toString());
+        assertEquals(0, status);
+    }
+
+    private List<String> serviceLookups(String source) throws IOException {
+        String report = Files.readString(this.root.resolve(REPORT)).replace(JSON_PATH_SEPARATOR, PORTABLE_SEPARATOR);
+        return Pattern.compile(LOOKUP_RECORD.formatted(GenericServiceLocatorRule.RULE_ID, Pattern.quote(source)))
+            .matcher(report).results().map(match -> match.group(1)).toList();
     }
 
     private GradleRunner configuredBuild(String build) throws IOException {

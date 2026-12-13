@@ -56,12 +56,13 @@ public final class JavaProjectAudit {
     public AuditReport audit(Path project) throws IOException {
         Path root = project.toRealPath();
         JavaSources.Inputs inputs = JavaSources.discover(root);
-        return audit(root, inputs.sources(), Optional.empty(), inferredResources(root, inputs.resources()));
+        return audit(root, inputs.sources(), Optional.empty(), inferredResources(root, inputs.resources()), List.of());
     }
 
     public AuditReport audit(Path project, List<Path> inputs) throws IOException {
         Path root = project.toRealPath();
-        return audit(root, inputs, Optional.empty(), inferredResources(root, JavaSources.discover(root).resources()));
+        return audit(root, inputs, Optional.empty(), inferredResources(root, JavaSources.discover(root).resources()),
+                List.of());
     }
 
     /**
@@ -75,13 +76,19 @@ public final class JavaProjectAudit {
     public AuditReport audit(Path project, List<Path> inputs, Set<Path> testSources) throws IOException {
         Path root = project.toRealPath();
         return audit(root, inputs, Optional.of(testSources),
-                inferredResources(root, JavaSources.discover(root).resources()));
+                inferredResources(root, JavaSources.discover(root).resources()), List.of());
     }
 
     /** Audits the explicit Java and resource inputs declared by a build. */
     public AuditReport audit(Path project, List<Path> inputs, Set<Path> testSources, RegistrationInputs resources)
             throws IOException {
-        return audit(project, inputs, Optional.of(testSources), resources);
+        return audit(project, inputs, testSources, resources, List.of());
+    }
+
+    /** Audits build inputs with the dependencies visible to each source set. */
+    public AuditReport audit(Path project, List<Path> inputs, Set<Path> testSources, RegistrationInputs resources,
+            List<SourceClassPath> classPaths) throws IOException {
+        return audit(project, inputs, Optional.of(testSources), resources, classPaths);
     }
 
     private static RegistrationInputs inferredResources(Path root, List<Path> resources) {
@@ -93,7 +100,7 @@ public final class JavaProjectAudit {
     }
 
     private AuditReport audit(Path project, List<Path> inputs, Optional<Set<Path>> testSources,
-            RegistrationInputs resources) throws IOException {
+            RegistrationInputs resources, List<SourceClassPath> classPaths) throws IOException {
         Path root = project.toRealPath();
         if (inputs.isEmpty()) {
             return new AuditReport(0, this.registry.rules().size(), List.of());
@@ -111,9 +118,22 @@ public final class JavaProjectAudit {
             diagnostics.getDiagnostics().stream().filter(entry -> entry.getKind() == Diagnostic.Kind.ERROR)
                 .map(entry -> parseFailure(root, entry)).forEach(findings::add);
             TopLevelTypes typeUsage = typeUsage(root, sources, testSources, resources);
-            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage));
+            evaluate(root, sources, findings, typeUsage, classPaths, compiler);
         }
         return report(sources.size(), findings);
+    }
+
+    private void evaluate(Path root, List<SourceFile> sources, List<Finding> findings, TopLevelTypes typeUsage,
+            List<SourceClassPath> classPaths, JavaCompiler compiler) throws IOException {
+        if (classPaths.isEmpty()) {
+            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage));
+            return;
+        }
+        try (StandardJavaFileManager dependencies = compiler.getStandardFileManager(null, Locale.ROOT,
+                StandardCharsets.UTF_8)) {
+            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage,
+                    new DependencyClassFiles(dependencies, classPaths)));
+        }
     }
 
     private static TopLevelTypes typeUsage(Path root, List<SourceFile> sources, Optional<Set<Path>> testSources,

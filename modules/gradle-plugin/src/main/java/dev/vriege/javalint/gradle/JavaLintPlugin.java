@@ -9,6 +9,7 @@ import java.util.Set;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.tasks.JavaExec;
@@ -44,20 +45,24 @@ public final class JavaLintPlugin implements Plugin<Project> {
             throw new GradleException(ROOT_REQUIRED);
         }
         root.getPluginManager().apply(BASE_PLUGIN);
-        TaskProvider<JavaLintTask> lint = root.getTasks().register(AUDIT, JavaLintTask.class, task -> {
-            task.setGroup(VERIFICATION);
-            task.setDescription(DESCRIPTION);
-            task.getRoot().set(root.getLayout().getProjectDirectory());
-            task.getMinecraftAdapterRoots().convention(List.of());
-            task.getRegistrationRoots().convention(List.of());
-            task.getLaunchClasses().convention(Set.of());
-            task.getReport().set(root.getLayout().getBuildDirectory().file(REPORT));
-        });
+        TaskProvider<JavaLintTask> lint = root.getTasks().register(AUDIT, JavaLintTask.class,
+                task -> configureAudit(task, root));
         RequiredAnalysis.attach(root.getTasks().named(CHECK), lint);
         for (Project project : root.getAllprojects()) {
             lint.configure(task -> task.getLaunchClasses().addAll(project.provider(() -> launchClasses(project))));
             project.getPlugins().withType(JavaPlugin.class, plugin -> connect(project, root, lint));
         }
+    }
+
+    private static void configureAudit(JavaLintTask task, Project root) {
+        task.setGroup(VERIFICATION);
+        task.setDescription(DESCRIPTION);
+        task.getRoot().set(root.getLayout().getProjectDirectory());
+        task.getMinecraftAdapterRoots().convention(List.of());
+        task.getRegistrationRoots().convention(List.of());
+        task.getLaunchClasses().convention(Set.of());
+        task.getSourceClassPaths().convention(List.of());
+        task.getReport().set(root.getLayout().getBuildDirectory().file(REPORT));
     }
 
     private static void connect(Project project, Project root, TaskProvider<JavaLintTask> lint) {
@@ -71,15 +76,28 @@ public final class JavaLintPlugin implements Plugin<Project> {
                 .map(JavaLintPlugin::registrationResources).toList()));
         });
         sets.configureEach(sourceSet -> {
-            lint.configure(task -> {
-                task.getSources().from(sources(sourceSet));
-                task.getRegistrationResources().from(registrationResources(sourceSet));
-                task.getRegistrationRoots().addAll(sourceSet.getResources().getSourceDirectories().getElements()
-                    .map(directories -> directories.stream().map(directory -> root.relativePath(directory.getAsFile()))
-                        .sorted().toList()));
-            });
+            lint.configure(task -> registerInputs(task, project, sourceSet, root));
             SonarLintWiringRule.attach(project, root, CHECK, sourceSet);
         });
+    }
+
+    private static void registerInputs(JavaLintTask task, Project project, SourceSet sourceSet, Project root) {
+        FileCollection sourceFiles = sources(sourceSet);
+        task.getSources().from(sourceFiles);
+        task.getSourceClassPaths().add(new SourceSetClassPath(sourceFiles, dependencies(project, sourceSet)));
+        task.getRegistrationResources().from(registrationResources(sourceSet));
+        task.getRegistrationRoots().addAll(sourceSet.getResources().getSourceDirectories().getElements()
+            .map(directories -> directories.stream().map(directory -> root.relativePath(directory.getAsFile()))
+                .sorted().toList()));
+    }
+
+    private static FileCollection dependencies(Project project, SourceSet sourceSet) {
+        return project.getConfigurations().getByName(sourceSet.getCompileClasspathConfigurationName()).getIncoming()
+            .artifactView(view -> {
+                // Project declarations are already indexed from source.
+                view.componentFilter(component -> !(component instanceof ProjectComponentIdentifier));
+                view.setLenient(true);
+            }).getFiles();
     }
 
     private static List<String> launchClasses(Project project) {

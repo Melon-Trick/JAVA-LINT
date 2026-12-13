@@ -8,7 +8,12 @@ import java.util.function.Consumer;
 
 import com.sun.source.tree.Tree;
 
-public record RuleContext(Path root, List<SourceFile> sources, Consumer<Finding> findings, TopLevelTypes typeUsage) {
+public record RuleContext(Path root, List<SourceFile> sources, Consumer<Finding> findings, TopLevelTypes typeUsage,
+        CompiledTypes compiledTypes) {
+
+    public RuleContext(Path root, List<SourceFile> sources, Consumer<Finding> findings, TopLevelTypes typeUsage) {
+        this(root, sources, findings, typeUsage, CompiledTypes.EMPTY);
+    }
 
     public void report(String id, Finding.Severity severity, SourceFile source, Tree node, String message) {
         findings.accept(new Finding(id, severity, root.relativize(source.path()).toString(),

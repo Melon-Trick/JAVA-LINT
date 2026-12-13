@@ -19,6 +19,7 @@ import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
+import org.gradle.api.tasks.Nested;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
@@ -66,6 +67,9 @@ public abstract class JavaLintTask extends DefaultTask {
     @Input
     public abstract SetProperty<String> getLaunchClasses();
 
+    @Nested
+    public abstract ListProperty<SourceSetClassPath> getSourceClassPaths();
+
     @Internal
     public abstract DirectoryProperty getRoot();
 
@@ -83,7 +87,8 @@ public abstract class JavaLintTask extends DefaultTask {
         Set<Path> roots = getRegistrationRoots().get().stream().map(root::resolve).collect(Collectors.toUnmodifiableSet());
         AuditReport result = audit.audit(root, getSources().getFiles().stream().map(File::toPath).sorted().toList(),
                 paths(getTestSources()), new RegistrationInputs(paths(getRegistrationResources()),
-                        paths(getTestRegistrationResources()), roots, getLaunchClasses().get()));
+                        paths(getTestRegistrationResources()), roots, getLaunchClasses().get()),
+                getSourceClassPaths().get().stream().map(SourceSetClassPath::inputs).toList());
         File report = getReport().get().getAsFile();
         AuditReportWriter.write(result, report.toPath());
         getLogger().lifecycle(SUMMARY.formatted(result.sourceFiles(), result.violations(), result.findings().size(), report));

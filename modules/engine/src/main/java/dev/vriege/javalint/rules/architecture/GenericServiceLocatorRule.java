@@ -36,7 +36,7 @@ public final class GenericServiceLocatorRule extends JavaRule {
 
     @Override
     public void evaluate(RuleContext context) {
-        AssemblyContracts contracts = new AssemblyContracts(context.typeUsage().declarations());
+        AssemblyContracts contracts = new AssemblyContracts(context.typeUsage().declarations(), context.compiledTypes());
         for (SourceFile source : context.sources()) {
             scan(context, source, contracts);
         }
