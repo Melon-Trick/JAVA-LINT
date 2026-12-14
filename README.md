@@ -40,6 +40,12 @@ The service-locator rule permits direct lookups on assembly method parameters
 in assembly types. Lookups on stored registries and calls inside callbacks
 remain review findings even within an assembly type.
 
+The enum review rule points to switches with at least three string case values.
+It also recognizes constant names, static imports and constant expressions using
+the Java compiler and the compile classpath supplied by Gradle. Enum and numeric
+switches do not receive this finding. The maintainer can choose between an enum
+for a closed set and a registry for values supplied by providers.
+
 ## Add a rule
 
 Extend `JavaRule` for cross-file checks or `SourceRule` for checks on each compilation unit. Register the rule once in `ProjectRules`. Give deterministic findings a file and location. Use review findings for cases where the parser can point to evidence but a maintainer needs to decide whether an abstraction fits.

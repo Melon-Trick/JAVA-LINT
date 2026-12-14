@@ -3,6 +3,7 @@
 package dev.vriege.javalint.engine;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,7 @@ import com.sun.source.util.DocTrees;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.Trees;
 
+import dev.vriege.javalint.api.CompiledTypes;
 import dev.vriege.javalint.api.Finding;
 import dev.vriege.javalint.api.JavaRuleRegistry;
 import dev.vriege.javalint.api.RuleContext;
@@ -45,7 +47,7 @@ public final class JavaProjectAudit {
 
     private static final String EMPTY_PATH = "";
 
-    private static final List<String> JAVAC_OPTIONS = List.of("-proc:none");
+    static final List<String> JAVAC_OPTIONS = List.of("-proc:none");
 
     private final JavaRuleRegistry registry;
 
@@ -118,21 +120,22 @@ public final class JavaProjectAudit {
             diagnostics.getDiagnostics().stream().filter(entry -> entry.getKind() == Diagnostic.Kind.ERROR)
                 .map(entry -> parseFailure(root, entry)).forEach(findings::add);
             TopLevelTypes typeUsage = typeUsage(root, sources, testSources, resources);
-            evaluate(root, sources, findings, typeUsage, classPaths, compiler);
+            evaluate(root, sources, findings, typeUsage, classPaths, compiler, files);
         }
         return report(sources.size(), findings);
     }
 
     private void evaluate(Path root, List<SourceFile> sources, List<Finding> findings, TopLevelTypes typeUsage,
-            List<SourceClassPath> classPaths, JavaCompiler compiler) throws IOException {
-        if (classPaths.isEmpty()) {
-            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage));
-            return;
-        }
+            List<SourceClassPath> classPaths, JavaCompiler compiler, StandardJavaFileManager files) throws IOException {
+        AttributedSwitches switches = new AttributedSwitches(compiler, files, sources, classPaths);
         try (StandardJavaFileManager dependencies = compiler.getStandardFileManager(null, Locale.ROOT,
                 StandardCharsets.UTF_8)) {
-            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage,
-                    new DependencyClassFiles(dependencies, classPaths)));
+            CompiledTypes compiled = classPaths.isEmpty() ? CompiledTypes.EMPTY
+                    : new DependencyClassFiles(dependencies, classPaths);
+            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage, compiled, switches));
+        }
+        catch (UncheckedIOException failure) {
+            throw failure.getCause();
         }
     }
 
