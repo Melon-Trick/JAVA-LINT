@@ -46,6 +46,12 @@ the Java compiler and the compile classpath supplied by Gradle. Enum and numeric
 switches do not receive this finding. The maintainer can choose between an enum
 for a closed set and a registry for values supplied by providers.
 
+The version-catalog review recognizes identifiers assembled from constant
+expressions and distinct entries stored in fields of the same Java type.
+For separate fields it looks for an explicit version marker, a dotted
+version or a version with a variant suffix. Bare numeric field suffixes
+also describe positions, dimensions and fixture IDs.
+
 ## Add a rule
 
 Extend `JavaRule` for cross-file checks or `SourceRule` for checks on each compilation unit. Register the rule once in `ProjectRules`. Give deterministic findings a file and location. Use review findings for cases where the parser can point to evidence but a maintainer needs to decide whether an abstraction fits.

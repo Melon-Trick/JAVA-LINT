@@ -4,9 +4,6 @@ package dev.vriege.javalint.rules.duplication;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
-
-import javax.lang.model.element.Modifier;
 
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
@@ -16,6 +13,7 @@ import dev.vriege.javalint.api.Finding.Severity;
 import dev.vriege.javalint.api.JavaRule;
 import dev.vriege.javalint.api.RuleContext;
 import dev.vriege.javalint.api.SourceFile;
+import dev.vriege.javalint.rules.ConstantExpression;
 
 public final class DuplicateConstantRule extends JavaRule {
 
@@ -25,8 +23,6 @@ public final class DuplicateConstantRule extends JavaRule {
 
     // Java serialization stores the version of each declaring class independently.
     private static final String SERIAL_VERSION_FIELD = "serialVersionUID";
-
-    private static final Set<Modifier> CONSTANT = Set.of(Modifier.STATIC, Modifier.FINAL);
 
     public DuplicateConstantRule() {
         super(RULE_ID, Severity.VIOLATION);
@@ -55,9 +51,7 @@ public final class DuplicateConstantRule extends JavaRule {
     }
 
     private static Key constantKey(VariableTree node, Tree.Kind owner) {
-        boolean constant = node.getModifiers().getFlags().containsAll(CONSTANT)
-                || owner == Tree.Kind.INTERFACE || owner == Tree.Kind.ANNOTATION_TYPE;
-        Object value = constant ? ConstantExpression.value(node.getInitializer()) : null;
+        Object value = ConstantExpression.declaredValue(node, owner);
         if (value == null || serializationVersion(node, value)) {
             return null;
         }

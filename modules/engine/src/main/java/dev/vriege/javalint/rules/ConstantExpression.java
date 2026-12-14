@@ -1,7 +1,10 @@
 /* Copyright (c) 2026 riege (Melon-Trick). Licensed under MIT. */
 
-package dev.vriege.javalint.rules.duplication;
+package dev.vriege.javalint.rules;
 
+import java.util.Set;
+
+import javax.lang.model.element.Modifier;
 import javax.lang.model.type.TypeKind;
 
 import com.sun.source.tree.BinaryTree;
@@ -12,13 +15,23 @@ import com.sun.source.tree.PrimitiveTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnaryTree;
+import com.sun.source.tree.VariableTree;
 
-final class ConstantExpression {
+/** Evaluates Java constant expressions that can be resolved from syntax alone. */
+public final class ConstantExpression {
+
+    private static final Set<Modifier> STATIC_FINAL = Set.of(Modifier.STATIC, Modifier.FINAL);
 
     private ConstantExpression() {
     }
 
-    static Object value(ExpressionTree expression) {
+    public static Object declaredValue(VariableTree field, Tree.Kind owner) {
+        boolean constant = field.getModifiers().getFlags().containsAll(STATIC_FINAL)
+                || owner == Tree.Kind.INTERFACE || owner == Tree.Kind.ANNOTATION_TYPE;
+        return constant ? value(field.getInitializer()) : null;
+    }
+
+    public static Object value(ExpressionTree expression) {
         return switch (expression) {
             case LiteralTree literal -> literal.getValue();
             case ParenthesizedTree group -> value(group.getExpression());
@@ -32,8 +45,11 @@ final class ConstantExpression {
 
     private static Object binaryValue(BinaryTree binary) {
         Object left = value(binary.getLeftOperand());
+        if (left == null) {
+            return null;
+        }
         Object right = value(binary.getRightOperand());
-        if (left == null || right == null) {
+        if (right == null) {
             return null;
         }
         Tree.Kind operation = binary.getKind();

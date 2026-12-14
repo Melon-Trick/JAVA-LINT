@@ -84,6 +84,77 @@ class HardcodedCatalogRuleTests {
             }
             """;
 
+    private static final String SCALAR_CATALOGS = """
+            class Catalog {
+                static final String FIRST = "cloud/provider-" + 6 + ".2-sol";
+                static final String REPEATED = "cloud/provider-6.2-sol";
+                static final String SECOND = "cloud/provider-6.2-astra";
+                static final String THIRD = "cloud/provider-6.1-terra";
+                static final String FIRST_ADAPTER = "adapter-v8";
+                static final String SECOND_ADAPTER = "adapter-v9";
+
+                interface Presets {
+                    String ALPHA = "preset-v7";
+                    String BETA = "preset-v8";
+                }
+            }
+            """;
+
+    private static final String COMPOSED_CATALOG = """
+            class Catalog {
+                String[] choices() {
+                    return new String[] {"provider-" + (3 * 2) + ".2-sol", "provider-" + 6 + ".2-astra"};
+                }
+            }
+            """;
+
+    private static final String SEPARATE_AND_DYNAMIC_VALUES = """
+            class Catalog {
+                static final String FIRST = "vendor-1";
+                static final String DYNAMIC = System.getProperty("vendor-2");
+                static final String SHA_1 = "SHA-1";
+                static final String SHA_256 = "SHA-256";
+                static final String FIRST_CALL = "search-1";
+                static final String SECOND_CALL = "search-2";
+                static final String WIDE_CAPTURE = "theme-1200";
+                static final String NARROW_CAPTURE = "theme-180";
+                static final String SOURCE_ARCHIVE = "data-1-sources.jar";
+                static final String RUNTIME_ARCHIVE = "data-1.jar";
+
+                static class Other {
+                    static final String THIRD = "vendor-3";
+                }
+
+                String label(boolean enabled) {
+                    return enabled ? "vendor-4" + " available" : "vendor-5" + " active";
+                }
+
+                String scoped() {
+                    Object child = new Object() {
+                        String version() {
+                            return "vendor-6";
+                        }
+                    };
+                    return "vendor-7";
+                }
+            }
+            """;
+
+    private static final String COMPOSED_DIGESTS = """
+            import java.security.MessageDigest;
+
+            class Catalog {
+                void initialize(boolean compatibility) throws Exception {
+                    MessageDigest.getInstance(compatibility ? "SHA-" + 1 : ("SHA-" + 256));
+                    MessageDigest.getInstance("SHA-" + 512);
+                }
+            }
+            """;
+
+    private static final List<Long> SCALAR_CATALOG_LINES = List.of(4L, 7L, 11L);
+
+    private static final List<Long> COMPOSED_CATALOG_LINES = List.of(2L);
+
     @TempDir
     Path root;
 
@@ -108,6 +179,30 @@ class HardcodedCatalogRuleTests {
     @Test
     void stillChecksFactoriesWithTheSameSimpleClassName() throws IOException {
         assertEquals(1, audit(OTHER_FACTORY).size());
+    }
+
+    @Test
+    void groupsDistinctScalarConstantsWithinTheirDeclaringType() throws IOException {
+        List<Finding> findings = audit(SCALAR_CATALOGS);
+
+        assertEquals(SCALAR_CATALOG_LINES, findings.stream().map(Finding::line).toList());
+        assertEquals(SCALAR_CATALOG_LINES.size(), findings.stream().filter(finding -> finding.severity() == Severity.REVIEW)
+                .count());
+    }
+
+    @Test
+    void recognizesCatalogEntriesComposedFromConstantExpressions() throws IOException {
+        assertEquals(COMPOSED_CATALOG_LINES, audit(COMPOSED_CATALOG).stream().map(Finding::line).toList());
+    }
+
+    @Test
+    void keepsDynamicValuesNestedOwnersAndDiagnosticProseSeparate() throws IOException {
+        assertEquals(List.of(), audit(SEPARATE_AND_DYNAMIC_VALUES));
+    }
+
+    @Test
+    void ignoresKnownDigestIdentifiersBuiltFromLiteralExpressions() throws IOException {
+        assertEquals(List.of(), audit(COMPOSED_DIGESTS));
     }
 
     private List<Finding> audit(String source) throws IOException {
