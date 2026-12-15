@@ -11,10 +11,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ConstantCaseLabelTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
@@ -22,6 +25,8 @@ import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.SwitchExpressionTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreeScanner;
@@ -30,6 +35,7 @@ import dev.vriege.javalint.api.Finding.Severity;
 import dev.vriege.javalint.api.RuleContext;
 import dev.vriege.javalint.api.SourceConstants.Field;
 import dev.vriege.javalint.api.SourceFile;
+import dev.vriege.javalint.api.SourceSwitches.Site;
 import dev.vriege.javalint.rules.ConstantExpression;
 import dev.vriege.javalint.rules.SourceRule;
 
@@ -63,17 +69,24 @@ public final class HardcodedCatalogRule extends SourceRule {
     @Override
     protected void evaluate(RuleContext context, SourceFile source) {
         List<FieldCatalog> catalogs = new ArrayList<>();
-        Set<Field> requested = new HashSet<>();
-        scan(context, source, catalogs, requested);
-        Map<Field, String> resolved = context.sourceConstants().stringValues(requested);
+        List<ExecutableCatalog> executable = new ArrayList<>();
+        Set<Field> fields = new HashSet<>();
+        boolean importsDigest = importsDigest(source);
+        scan(context, source, catalogs, fields, executable, importsDigest);
+        Map<Field, String> resolved = context.sourceConstants().stringValues(fields);
         for (FieldCatalog catalog : catalogs) {
             checkConstantFields(context, catalog, resolved);
         }
+        checkAttributedSwitches(context, source, executable, importsDigest);
     }
 
-    private void scan(RuleContext context, SourceFile source, List<FieldCatalog> catalogs, Set<Field> requested) {
-        boolean importsDigest = source.tree().getImports().stream()
+    private static boolean importsDigest(SourceFile source) {
+        return source.tree().getImports().stream()
             .anyMatch(node -> !node.isStatic() && DIGEST_TYPE.equals(node.getQualifiedIdentifier().toString()));
+    }
+
+    private void scan(RuleContext context, SourceFile source, List<FieldCatalog> catalogs, Set<Field> requested,
+            List<ExecutableCatalog> executable, boolean importsDigest) {
         new TreeScanner<Void, Void>() {
             @Override
             public Void visitClass(ClassTree node, Void unused) {
@@ -91,13 +104,13 @@ public final class HardcodedCatalogRule extends SourceRule {
 
             @Override
             public Void visitMethod(MethodTree node, Void unused) {
-                check(context, source, node.getBody(), importsDigest);
+                checkSyntax(context, source, node.getBody(), executable, importsDigest);
                 return super.visitMethod(node, unused);
             }
 
             @Override
             public Void visitVariable(VariableTree node, Void unused) {
-                check(context, source, node.getInitializer(), importsDigest);
+                checkSyntax(context, source, node.getInitializer(), executable, importsDigest);
                 return super.visitVariable(node, unused);
             }
         }.scan(source.tree(), null);
@@ -149,9 +162,27 @@ public final class HardcodedCatalogRule extends SourceRule {
         }
     }
 
-    private void check(RuleContext context, SourceFile source, Tree subtree, boolean importsDigest) {
-        if (Boolean.TRUE.equals(new CatalogScanner(importsDigest).scan(subtree, null))) {
+    private void checkSyntax(RuleContext context, SourceFile source, Tree subtree,
+            List<ExecutableCatalog> executable, boolean importsDigest) {
+        CatalogScanner scanner = new CatalogScanner(source, importsDigest, Map.of());
+        if (Boolean.TRUE.equals(scanner.scan(subtree, null))) {
             report(context, source, subtree, MESSAGE);
+        }
+        else if (!scanner.unresolved.isEmpty()) {
+            executable.add(new ExecutableCatalog(subtree, Set.copyOf(scanner.unresolved)));
+        }
+    }
+
+    private void checkAttributedSwitches(RuleContext context, SourceFile source, List<ExecutableCatalog> executable,
+            boolean importsDigest) {
+        Set<Site> requested = executable.stream().flatMap(catalog -> catalog.switches().stream())
+            .collect(Collectors.toSet());
+        Map<Site, List<String>> values = context.sourceSwitches().stringCaseValues(requested);
+        for (ExecutableCatalog catalog : executable) {
+            if (catalog.switches().stream().anyMatch(values::containsKey)
+                    && Boolean.TRUE.equals(new CatalogScanner(source, importsDigest, values).scan(catalog.tree(), null))) {
+                report(context, source, catalog.tree(), MESSAGE);
+            }
         }
     }
 
@@ -163,6 +194,9 @@ public final class HardcodedCatalogRule extends SourceRule {
     }
 
     private record FieldCatalog(SourceFile source, List<CatalogField> fields) {
+    }
+
+    private record ExecutableCatalog(Tree tree, Set<Site> switches) {
     }
 
     private static final class CatalogVersions {
@@ -200,16 +234,54 @@ public final class HardcodedCatalogRule extends SourceRule {
     private static final class CatalogScanner extends TreeScanner<Boolean, Void> {
 
         private final CatalogVersions versions = new CatalogVersions(VERSION_START);
+        private final Set<Site> unresolved = new HashSet<>();
 
+        private final SourceFile source;
         private final boolean importsDigest;
+        private final Map<Site, List<String>> values;
 
-        private CatalogScanner(boolean importsDigest) {
+        private CatalogScanner(SourceFile source, boolean importsDigest, Map<Site, List<String>> values) {
+            this.source = source;
             this.importsDigest = importsDigest;
+            this.values = values;
         }
 
         @Override
         public Boolean visitClass(ClassTree node, Void unused) {
             return false;
+        }
+
+        @Override
+        public Boolean visitSwitch(SwitchTree node, Void unused) {
+            return reduce(super.visitSwitch(node, unused), observeSwitch(node, node.getCases()));
+        }
+
+        @Override
+        public Boolean visitSwitchExpression(SwitchExpressionTree node, Void unused) {
+            return reduce(super.visitSwitchExpression(node, unused), observeSwitch(node, node.getCases()));
+        }
+
+        private boolean observeSwitch(Tree node, List<? extends CaseTree> cases) {
+            long start = this.source.positions().getStartPosition(this.source.tree(), node);
+            Site site = new Site(this.source.path(), start);
+            List<String> attributed = this.values.get(site);
+            if (attributed != null) {
+                return attributed.stream().anyMatch(this.versions::observe);
+            }
+            if (cases.stream().flatMap(branch -> branch.getLabels().stream()).anyMatch(label ->
+                    label instanceof ConstantCaseLabelTree constant && needsAttribution(constant.getConstantExpression()))) {
+                this.unresolved.add(site);
+            }
+            return false;
+        }
+
+        private static boolean needsAttribution(ExpressionTree expression) {
+            return switch (expression.getKind()) {
+                case IDENTIFIER, MEMBER_SELECT -> true;
+                case PLUS, PARENTHESIZED, TYPE_CAST, CONDITIONAL_EXPRESSION ->
+                    ConstantExpression.value(expression) == null;
+                default -> false;
+            };
         }
 
         @Override

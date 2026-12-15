@@ -40,6 +40,58 @@ class HardcodedCatalogRuleTests {
             }
             """;
 
+    private static final String SWITCH_VERSIONS = """
+            package example;
+            public interface Versions {
+                String FAMILY = "cloud/provider";
+                int RELEASE = 6;
+                String PRIMARY = FAMILY + '-' + RELEASE + ".2-sol";
+                interface Rollout {
+                    String ALTERNATE = FAMILY + '-' + RELEASE + ".2-astra";
+                }
+            }
+            """;
+
+    private static final String SWITCH_CATALOG = """
+            package example;
+            import static example.Versions.PRIMARY;
+            import static example.Versions.RELEASE;
+            class Catalog {
+                String display(String model) {
+                    return switch (model) {
+                        case PRIMARY -> "primary";
+                        case (Versions.FAMILY + '-' + RELEASE + ".1-terra") -> "fallback";
+                        default -> model;
+                    };
+                }
+
+                String legacy(String model) {
+                    switch (model) {
+                        case PRIMARY, Versions.Rollout.ALTERNATE: return "supported";
+                        default: return model;
+                    }
+                }
+            }
+            """;
+
+    private static final String MIXED_SWITCH_CATALOG = """
+            package example;
+            import static example.Versions.PRIMARY;
+            class Catalog {
+                String display(String model) {
+                    return switch (model) {
+                        case PRIMARY -> "primary";
+                        case "cloud/provider-6.2-astra" -> "alternate";
+                        default -> model;
+                    };
+                }
+            }
+            """;
+
+    private static final List<Long> RESOLVED_SWITCH_LINES = List.of(5L, 13L);
+
+    private static final List<Long> MIXED_SWITCH_LINES = List.of(4L);
+
     private static final String ALIASED_CATALOG = """
             package example;
             import static example.Versions.RELEASE;
@@ -269,6 +321,35 @@ class HardcodedCatalogRuleTests {
         Files.writeString(this.root.resolve(VERSIONS_FILE), VERSION_PARTS);
 
         assertEquals(1, audit(SHARED_DECLARATION).size());
+    }
+
+    @Test
+    void recognizesImportedLabelsAndConcatenationsInBothSwitchForms() throws IOException {
+        Files.writeString(this.root.resolve(VERSIONS_FILE), SWITCH_VERSIONS);
+
+        assertEquals(RESOLVED_SWITCH_LINES, audit(SWITCH_CATALOG).stream().map(Finding::line).toList());
+        assertEquals(MIXED_SWITCH_LINES, audit(MIXED_SWITCH_CATALOG).stream().map(Finding::line).toList());
+    }
+
+    @Test
+    void onlyUsesSwitchValuesAgreedByEverySourceSet() throws IOException {
+        Path dependency = Files.writeString(this.root.resolve(VERSIONS_FILE), SWITCH_VERSIONS);
+        Path alternate = Files.createDirectory(this.root.resolve(ALTERNATE));
+        Path conflicting = Files.writeString(alternate.resolve(VERSIONS_FILE),
+                SWITCH_VERSIONS.replace(CATALOG_FAMILY, ALTERNATE_FAMILY));
+        Path consumer = Files.writeString(this.root.resolve(FIXTURE_FILE), SWITCH_CATALOG).toRealPath();
+        Set<Path> sources = Set.of(consumer);
+        SourceClassPath present = new SourceClassPath(sources,
+                List.of(CompiledSourceFixture.compile(dependency, this.root)));
+        SourceClassPath disagreeing = new SourceClassPath(sources,
+                List.of(CompiledSourceFixture.compile(conflicting, alternate)));
+        SourceClassPath missing = new SourceClassPath(sources, List.of());
+
+        JavaProjectAudit audit = engine();
+        assertEquals(List.of(), CompiledSourceFixture.audit(audit, this.root, consumer, present, disagreeing));
+        assertEquals(List.of(), CompiledSourceFixture.audit(audit, this.root, consumer, present, missing));
+        assertEquals(RESOLVED_SWITCH_LINES, CompiledSourceFixture.audit(audit, this.root, consumer, present)
+            .stream().map(Finding::line).toList());
     }
 
     @Test

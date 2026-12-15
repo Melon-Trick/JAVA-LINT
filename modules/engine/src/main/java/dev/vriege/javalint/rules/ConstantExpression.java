@@ -3,13 +3,16 @@
 package dev.vriege.javalint.rules;
 
 import java.util.Set;
+import java.util.function.Function;
 
 import javax.lang.model.element.Modifier;
 import javax.lang.model.type.TypeKind;
 
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.PrimitiveTypeTree;
 import com.sun.source.tree.Tree;
@@ -21,6 +24,8 @@ import com.sun.source.tree.VariableTree;
 public final class ConstantExpression {
 
     private static final Set<Modifier> STATIC_FINAL = Set.of(Modifier.STATIC, Modifier.FINAL);
+
+    private static final Function<ExpressionTree, Object> WITHOUT_NAMES = ignored -> null;
 
     private ConstantExpression() {
     }
@@ -35,23 +40,29 @@ public final class ConstantExpression {
     }
 
     public static Object value(ExpressionTree expression) {
+        return value(expression, WITHOUT_NAMES);
+    }
+
+    /** Resolves named operands through a caller-supplied compiler lookup. */
+    public static Object value(ExpressionTree expression, Function<ExpressionTree, Object> names) {
         return switch (expression) {
             case LiteralTree literal -> literal.getValue();
-            case ParenthesizedTree group -> value(group.getExpression());
-            case BinaryTree binary -> binaryValue(binary);
-            case UnaryTree unary -> unaryValue(unary);
+            case IdentifierTree _, MemberSelectTree _ -> names.apply(expression);
+            case ParenthesizedTree group -> value(group.getExpression(), names);
+            case BinaryTree binary -> binaryValue(binary, names);
+            case UnaryTree unary -> unaryValue(unary, names);
             case TypeCastTree cast when cast.getType() instanceof PrimitiveTypeTree primitive ->
-                cast(primitive.getPrimitiveTypeKind(), value(cast.getExpression()));
+                cast(primitive.getPrimitiveTypeKind(), value(cast.getExpression(), names));
             case null, default -> null;
         };
     }
 
-    private static Object binaryValue(BinaryTree binary) {
-        Object left = value(binary.getLeftOperand());
+    private static Object binaryValue(BinaryTree binary, Function<ExpressionTree, Object> names) {
+        Object left = value(binary.getLeftOperand(), names);
         if (left == null) {
             return null;
         }
-        Object right = value(binary.getRightOperand());
+        Object right = value(binary.getRightOperand(), names);
         if (right == null) {
             return null;
         }
@@ -72,8 +83,8 @@ public final class ConstantExpression {
         };
     }
 
-    private static Object unaryValue(UnaryTree unary) {
-        Number operand = numeric(value(unary.getExpression()));
+    private static Object unaryValue(UnaryTree unary, Function<ExpressionTree, Object> names) {
+        Number operand = numeric(value(unary.getExpression(), names));
         return switch (unary.getKind()) {
             case UNARY_PLUS -> promoted(operand);
             case UNARY_MINUS -> negate(operand);

@@ -43,6 +43,7 @@ import com.sun.source.util.Trees;
 import dev.vriege.javalint.api.SourceConstants;
 import dev.vriege.javalint.api.SourceFile;
 import dev.vriege.javalint.api.SourceSwitches;
+import dev.vriege.javalint.rules.ConstantExpression;
 
 /** Retains detached facts from each analyzed source set for the duration of one audit. */
 final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
@@ -52,6 +53,7 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
     private final Set<Path> inputs;
     private final List<SourceClassPath> classPaths;
     private final Map<Site, Integer> counts = new HashMap<>();
+    private final Map<Site, Map<Long, ConstantValue>> labels = new HashMap<>();
     private final Map<Field, ConstantValue> values = new HashMap<>();
     private final Map<Path, Integer> scopeCounts = new HashMap<>();
     private final Set<CompilationScope> analyzed = new HashSet<>();
@@ -80,13 +82,31 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
     }
 
     @Override
+    public Map<Site, List<String>> stringCaseValues(Set<Site> sites) {
+        inspectRequested(sites.stream().map(Site::source).collect(Collectors.toSet()));
+        Map<Site, List<String>> result = new HashMap<>();
+        for (Site site : sites) {
+            int containingScopes = this.scopeCounts.getOrDefault(site.source(), 0);
+            List<String> agreed = this.labels.getOrDefault(site, Map.of()).entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(Map.Entry::getValue)
+                .filter(value -> value.agreesAcross(containingScopes))
+                .map(ConstantValue::text)
+                .toList();
+            if (!agreed.isEmpty()) {
+                result.put(site, agreed);
+            }
+        }
+        return Map.copyOf(result);
+    }
+
+    @Override
     public Map<Field, String> stringValues(Set<Field> fields) {
         inspectRequested(fields.stream().map(Field::source).collect(Collectors.toSet()));
         Map<Field, String> result = new HashMap<>();
         for (Field field : fields) {
             ConstantValue constant = this.values.get(field);
-            if (constant != null && constant.text() != null
-                    && constant.observations() == this.scopeCounts.getOrDefault(field.source(), 0)) {
+            if (constant != null && constant.agreesAcross(this.scopeCounts.getOrDefault(field.source(), 0))) {
                 result.put(field, constant.text());
             }
         }
@@ -178,6 +198,10 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
             return new ConstantValue(agreed, this.observations + other.observations);
         }
 
+        boolean agreesAcross(int scopes) {
+            return this.text != null && this.observations == scopes;
+        }
+
     }
 
     private final class FactScanner extends TreePathScanner<Void, Void> {
@@ -223,23 +247,43 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
         private void examine(List<? extends CaseTree> cases) {
             TreePath path = getCurrentPath();
             Site site = new Site(this.file, start(path));
-            int count = cases.stream().mapToInt(branch -> countCases(new TreePath(path, branch), branch)).sum();
+            Map<Long, ConstantValue> observed = new HashMap<>();
+            int count = cases.stream().mapToInt(branch -> observeCases(new TreePath(path, branch), branch, observed))
+                .sum();
             AttributedSourceFacts.this.counts.merge(site, count, Math::max);
+            if (!observed.isEmpty()) {
+                Map<Long, ConstantValue> caseLabels = AttributedSourceFacts.this.labels.computeIfAbsent(site,
+                        ignored -> new HashMap<>());
+                observed.forEach((offset, value) -> caseLabels.merge(offset, value, ConstantValue::merge));
+            }
         }
 
-        private int countCases(TreePath branchPath, CaseTree branch) {
+        private int observeCases(TreePath branchPath, CaseTree branch, Map<Long, ConstantValue> observed) {
             int count = 0;
             for (CaseLabelTree label : branch.getLabels()) {
-                if (label instanceof ConstantCaseLabelTree constant && isString(new TreePath(branchPath, label),
-                        constant.getConstantExpression())) {
+                if (!(label instanceof ConstantCaseLabelTree constant)) {
+                    continue;
+                }
+                ExpressionTree expression = constant.getConstantExpression();
+                TreePath valuePath = new TreePath(new TreePath(branchPath, label), expression);
+                if (isString(valuePath)) {
                     count++;
+                    if (constantValue(valuePath, expression) instanceof String value) {
+                        observed.put(start(valuePath), new ConstantValue(value, 1));
+                    }
                 }
             }
             return count;
         }
 
-        private boolean isString(TreePath label, ExpressionTree expression) {
-            TreePath path = new TreePath(label, expression);
+        private Object constantValue(TreePath valuePath, ExpressionTree expression) {
+            return ConstantExpression.value(expression, name -> {
+                TreePath use = TreePath.getPath(valuePath, name);
+                return this.trees.getElement(use) instanceof VariableElement field ? field.getConstantValue() : null;
+            });
+        }
+
+        private boolean isString(TreePath path) {
             TypeMirror type = this.trees.getTypeMirror(path);
             return type != null && type.getKind() == TypeKind.DECLARED && this.types.isSameType(type, this.stringType)
                     && valid(path);

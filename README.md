@@ -49,8 +49,10 @@ for a closed set and a registry for values supplied by providers.
 The version-catalog review recognizes identifiers assembled from constant
 expressions and distinct entries stored in fields of the same Java type.
 For string fields, it also resolves compile-time values built from imported or
-qualified constants using the declaring source set's classpath. Values supplied
-at runtime and conflicting values across source sets remain unresolved. For
+qualified constants using the declaring source set's classpath. The same check
+reads constant-backed labels in switch statements and expressions, including a
+mix of literals and named constants. Values that are missing or differ in any
+source set containing the same label remain unresolved. For
 separate fields the rule looks for an explicit version marker, a dotted version
 or a version with a variant suffix. Bare numeric field suffixes also describe
 positions, dimensions and fixture IDs.
