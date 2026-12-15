@@ -139,6 +139,10 @@ class JavaLintPluginTests {
     private static final String UNLINKED_NAME = "Unlinked";
     private static final String INHERITED_NAME = "Inherited";
     private static final String REPLACED_NAME = "Replaced";
+    private static final String MAIN_FACTS = ":javaLintFacts";
+
+    private static final String UNLINKED_FACTS = ":javaLintUnlinkedFacts";
+
     private static final String COMPILE_MAIN_TASK = ":compileJava";
     private static final String COMPILE_INHERITED_TASK = ":compileInheritedJava";
     private static final String OFFLINE = "--offline";
@@ -274,15 +278,26 @@ class JavaLintPluginTests {
         assertUnavailableDependency(runner);
 
         compileContract(DEPENDENCY.replace(CONTRACT_PARAMETER, DIFFERENT_PARAMETER));
-        assertEquals(TaskOutcome.SUCCESS,
-                runner.withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER).build().task(AUDIT_TASK_PATH).getOutcome());
+        assertRejectsExcludedFacts(runner);
+        BuildResult changed = runner.withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER).build();
+        assertEquals(TaskOutcome.SUCCESS, changed.task(AUDIT_TASK_PATH).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, changed.task(MAIN_FACTS).getOutcome());
+        assertEquals(TaskOutcome.UP_TO_DATE, changed.task(UNLINKED_FACTS).getOutcome());
         assertEquals(ALL_LOOKUP_LINES, serviceLookups(LINKED_EXTENSION));
         assertEquals(ALL_LOOKUP_LINES, serviceLookups(INHERITED_EXTENSION));
+    }
+
+    private static void assertRejectsExcludedFacts(GradleRunner runner) {
+        BuildResult skipped = runner.withArguments(JavaLintPlugin.AUDIT, SINGLE_WORKER, EXCLUDE, MAIN_FACTS)
+            .buildAndFail();
+        assertTrue(skipped.getOutput().contains(REQUIRED_ANALYSIS + MAIN_FACTS));
     }
 
     private void assertEffectiveClasspath(GradleRunner runner) throws IOException {
         BuildResult initial = runner.build();
         assertEquals(TaskOutcome.SUCCESS, initial.task(AUDIT_TASK_PATH).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, initial.task(MAIN_FACTS).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, initial.task(UNLINKED_FACTS).getOutcome());
         assertNull(initial.task(COMPILE_MAIN_TASK));
         assertNull(initial.task(COMPILE_INHERITED_TASK));
         assertEquals(NON_ASSEMBLY_LINES, serviceLookups(LINKED_EXTENSION));

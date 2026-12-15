@@ -5,6 +5,10 @@ package dev.vriege.javalint.gradle;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -29,6 +33,7 @@ import dev.vriege.javalint.engine.AuditReport;
 import dev.vriege.javalint.engine.AuditReportWriter;
 import dev.vriege.javalint.engine.JavaProjectAudit;
 import dev.vriege.javalint.engine.RegistrationInputs;
+import dev.vriege.javalint.engine.SourceClassPath;
 import dev.vriege.javalint.rules.ProjectRules;
 
 @CacheableTask
@@ -36,13 +41,19 @@ public abstract class JavaLintTask extends DefaultTask {
 
     private static final String SUMMARY = "Java Lint checked %d files. %d violations, %d findings. Report: %s";
 
-    private static final String JAVA_VERSION = "java.version";
+    private static final String JAVA_VENDOR = "java.vendor";
+
+    private static final String COMPILER_IDENTITY = "%s %s";
 
     private static final String FAILED = "The project violates its Java Lint rules.";
 
     @Input
     public final String getParserVersion() {
-        return System.getProperty(JAVA_VERSION);
+        return compilerIdentity();
+    }
+
+    static String compilerIdentity() {
+        return COMPILER_IDENTITY.formatted(Runtime.version(), System.getProperty(JAVA_VENDOR));
     }
 
     @InputFiles
@@ -85,16 +96,28 @@ public abstract class JavaLintTask extends DefaultTask {
                 ProjectRules.standard(getMinecraftAdapterRoots().get().stream().map(Path::of).toList()));
         Path root = getRoot().get().getAsFile().toPath();
         Set<Path> roots = getRegistrationRoots().get().stream().map(root::resolve).collect(Collectors.toUnmodifiableSet());
-        AuditReport result = audit.audit(root, getSources().getFiles().stream().map(File::toPath).sorted().toList(),
-                paths(getTestSources()), new RegistrationInputs(paths(getRegistrationResources()),
-                        paths(getTestRegistrationResources()), roots, getLaunchClasses().get()),
-                getSourceClassPaths().get().stream().map(SourceSetClassPath::inputs).toList());
+        AuditReport result = audit(audit, root, new RegistrationInputs(paths(getRegistrationResources()),
+                paths(getTestRegistrationResources()), roots, getLaunchClasses().get()));
         File report = getReport().get().getAsFile();
         AuditReportWriter.write(result, report.toPath());
         getLogger().lifecycle(SUMMARY.formatted(result.sourceFiles(), result.violations(), result.findings().size(), report));
         if (result.violations() > 0) {
             throw new GradleException(FAILED);
         }
+    }
+
+    private AuditReport audit(JavaProjectAudit audit, Path root, RegistrationInputs resources) throws IOException {
+        List<SourceClassPath> classPaths = new ArrayList<>();
+        Map<SourceClassPath, Path> snapshots = new HashMap<>();
+        for (SourceSetClassPath scope : getSourceClassPaths().get()) {
+            SourceClassPath inputs = scope.inputs();
+            classPaths.add(inputs);
+            if (scope.snapshot() != null && scope.snapshot().isPresent()) {
+                snapshots.putIfAbsent(inputs, scope.snapshot().get().getAsFile().toPath());
+            }
+        }
+        List<Path> sources = getSources().getFiles().stream().map(File::toPath).sorted().toList();
+        return audit.audit(root, sources, paths(getTestSources()), resources, classPaths, snapshots);
     }
 
     private static Set<Path> paths(ConfigurableFileCollection files) {

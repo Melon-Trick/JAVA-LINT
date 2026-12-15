@@ -17,7 +17,7 @@ final class RequiredAnalysis {
     private RequiredAnalysis() {
     }
 
-    static void attach(TaskProvider<Task> gate, TaskProvider<? extends Task> analysis) {
+    static void attach(TaskProvider<? extends Task> gate, TaskProvider<? extends Task> analysis) {
         gate.configure(check -> {
             check.dependsOn(analysis);
             check.doFirst(ignored -> verify(analysis.get()));

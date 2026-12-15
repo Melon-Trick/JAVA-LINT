@@ -20,7 +20,13 @@ final class JavaSources {
 
     private static final String RESOURCES_DIRECTORY = "resources";
 
+    static final String MODULE_DESCRIPTOR = "module-info.java";
+
     private JavaSources() {
+    }
+
+    static boolean isModuleDescriptor(Path file) {
+        return file.getFileName().toString().equals(MODULE_DESCRIPTOR);
     }
 
     static Inputs discover(Path root) throws IOException {

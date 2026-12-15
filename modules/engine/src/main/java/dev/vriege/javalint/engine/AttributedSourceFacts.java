@@ -2,6 +2,7 @@
 
 package dev.vriege.javalint.engine;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -48,10 +49,14 @@ import dev.vriege.javalint.rules.ConstantExpression;
 /** Retains detached facts from each analyzed source set for the duration of one audit. */
 final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
 
+    private final Path root;
+
     private final JavaCompiler compiler;
     private final StandardJavaFileManager files;
     private final Set<Path> inputs;
     private final List<SourceClassPath> classPaths;
+    private final Map<SourceClassPath, Path> snapshots;
+    private final Map<CompilationScope, Path> scopeSnapshots = new HashMap<>();
     private final Map<Site, Integer> counts = new HashMap<>();
     private final Map<Site, Map<Long, ConstantValue>> labels = new HashMap<>();
     private final Map<Field, ConstantValue> values = new HashMap<>();
@@ -59,13 +64,15 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
     private final Set<CompilationScope> analyzed = new HashSet<>();
     private List<CompilationScope> scopes;
 
-    AttributedSourceFacts(JavaCompiler compiler, StandardJavaFileManager files, List<SourceFile> inputs,
-            List<SourceClassPath> classPaths) {
+    AttributedSourceFacts(Path root, JavaCompiler compiler, StandardJavaFileManager files, List<SourceFile> inputs,
+            List<SourceClassPath> classPaths, Map<SourceClassPath, Path> snapshots) {
+        this.root = root;
         this.compiler = compiler;
         this.files = files;
         this.inputs = inputs.stream().filter(source -> source.tree().getModule() == null).map(SourceFile::path)
             .collect(Collectors.toUnmodifiableSet());
         this.classPaths = classPaths;
+        this.snapshots = snapshots;
     }
 
     @Override
@@ -128,7 +135,7 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
             }
             for (CompilationScope scope : this.scopes) {
                 if (!this.analyzed.contains(scope) && scope.sources().stream().anyMatch(requested::contains)) {
-                    inspect(scope);
+                    apply(snapshot(scope));
                     this.analyzed.add(scope);
                 }
             }
@@ -145,7 +152,12 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
             List<Path> sources = canonicalSources(scope);
             if (!sources.isEmpty()) {
                 remaining.removeAll(sources);
-                result.add(new CompilationScope(sources, scope.entries()));
+                CompilationScope compilation = new CompilationScope(sources, scope.entries());
+                Path snapshot = this.snapshots.get(scope);
+                if (snapshot != null) {
+                    this.scopeSnapshots.putIfAbsent(compilation, snapshot);
+                }
+                result.add(compilation);
             }
         }
         if (!remaining.isEmpty()) {
@@ -165,20 +177,62 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
         return result.stream().distinct().sorted().toList();
     }
 
-    private void inspect(CompilationScope scope) throws IOException {
-        this.files.setLocationFromPaths(StandardLocation.CLASS_PATH,
-                scope.entries().stream().filter(Files::exists).toList());
-        this.files.setLocationFromPaths(StandardLocation.SOURCE_PATH, List.of());
-        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
-        JavacTask task = (JavacTask) this.compiler.getTask(null, this.files, diagnostics,
-                JavaProjectAudit.JAVAC_OPTIONS, null, this.files.getJavaFileObjectsFromPaths(scope.sources()));
-        Iterable<? extends CompilationUnitTree> units = task.parse();
-        task.analyze();
-        Map<Path, List<Long>> errors = errorPositions(diagnostics);
-        for (CompilationUnitTree unit : units) {
-            Path file = Path.of(unit.getSourceFile().toUri());
-            new FactScanner(task, file, errors.getOrDefault(file, List.of())).scan(unit, null);
+    private SourceFactSnapshot snapshot(CompilationScope scope) throws IOException {
+        Path cached = this.scopeSnapshots.get(scope);
+        if (cached != null) {
+            SourceFactSnapshot saved = SourceFactSnapshot.read(cached);
+            if (saved.sources().equals(relativePaths(this.root, scope.sources()))) {
+                return saved;
+            }
         }
+        return compile(this.root, this.compiler, this.files, scope.sources(), scope.entries());
+    }
+
+    private void apply(SourceFactSnapshot snapshot) {
+        for (SourceFactSnapshot.Switch fact : snapshot.switches()) {
+            Site site = new Site(this.root.resolve(fact.source()).normalize(), fact.offset());
+            this.counts.merge(site, fact.count(), Math::max);
+            if (!fact.labels().isEmpty()) {
+                Map<Long, ConstantValue> observed = this.labels.computeIfAbsent(site, ignored -> new HashMap<>());
+                fact.labels().forEach((offset, value) ->
+                    observed.merge(offset, new ConstantValue(value, 1), ConstantValue::merge));
+            }
+        }
+        for (SourceFactSnapshot.Field fact : snapshot.fields()) {
+            Field field = new Field(this.root.resolve(fact.source()).normalize(), fact.offset(), fact.name());
+            this.values.merge(field, new ConstantValue(fact.value(), 1), ConstantValue::merge);
+        }
+    }
+
+    static SourceFactSnapshot compile(Path root, JavaCompiler compiler, StandardJavaFileManager files,
+            List<Path> sources, List<Path> entries) throws IOException {
+        List<String> relative = relativePaths(root, sources);
+        List<SourceFactSnapshot.Switch> switches = new ArrayList<>();
+        List<SourceFactSnapshot.Field> fields = new ArrayList<>();
+        if (!sources.isEmpty()) {
+            files.setLocationFromPaths(StandardLocation.CLASS_PATH, entries.stream().filter(Files::exists).toList());
+            files.setLocationFromPaths(StandardLocation.SOURCE_PATH, List.of());
+            DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+            JavacTask task = (JavacTask) compiler.getTask(null, files, diagnostics, JavaProjectAudit.JAVAC_OPTIONS, null,
+                    files.getJavaFileObjectsFromPaths(sources));
+            Iterable<? extends CompilationUnitTree> units = task.parse();
+            task.analyze();
+            Map<Path, List<Long>> errors = errorPositions(diagnostics);
+            for (CompilationUnitTree unit : units) {
+                Path file = Path.of(unit.getSourceFile().toUri());
+                new FactScanner(task, relativePath(root, file), errors.getOrDefault(file, List.of()), switches, fields)
+                    .scan(unit, null);
+            }
+        }
+        return new SourceFactSnapshot(relative, switches, fields);
+    }
+
+    private static List<String> relativePaths(Path root, List<Path> paths) {
+        return paths.stream().map(path -> relativePath(root, path)).toList();
+    }
+
+    private static String relativePath(Path root, Path file) {
+        return root.relativize(file).toString().replace(File.separatorChar, '/');
     }
 
     private static Map<Path, List<Long>> errorPositions(DiagnosticCollector<JavaFileObject> diagnostics) {
@@ -204,20 +258,25 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
 
     }
 
-    private final class FactScanner extends TreePathScanner<Void, Void> {
+    private static final class FactScanner extends TreePathScanner<Void, Void> {
 
         private final Trees trees;
         private final Types types;
         private final TypeMirror stringType;
-        private final Path file;
+        private final String file;
         private final List<Long> rejected;
+        private final List<SourceFactSnapshot.Switch> switches;
+        private final List<SourceFactSnapshot.Field> fields;
 
-        FactScanner(JavacTask task, Path file, List<Long> rejected) {
+        FactScanner(JavacTask task, String file, List<Long> rejected, List<SourceFactSnapshot.Switch> switches,
+                List<SourceFactSnapshot.Field> fields) {
             this.trees = Trees.instance(task);
             this.types = task.getTypes();
             this.stringType = task.getElements().getTypeElement(String.class.getName()).asType();
             this.file = file;
             this.rejected = rejected;
+            this.switches = switches;
+            this.fields = fields;
         }
 
         @Override
@@ -238,27 +297,20 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
             if (path.getParentPath().getLeaf() instanceof ClassTree && node.getInitializer() != null
                     && this.trees.getElement(path) instanceof VariableElement variable
                     && variable.getConstantValue() instanceof String value && valid(new TreePath(path, node.getInitializer()))) {
-                Field field = new Field(this.file, start(path), node.getName().toString());
-                AttributedSourceFacts.this.values.merge(field, new ConstantValue(value, 1), ConstantValue::merge);
+                this.fields.add(new SourceFactSnapshot.Field(this.file, start(path), node.getName().toString(), value));
             }
             return super.visitVariable(node, unused);
         }
 
         private void examine(List<? extends CaseTree> cases) {
             TreePath path = getCurrentPath();
-            Site site = new Site(this.file, start(path));
-            Map<Long, ConstantValue> observed = new HashMap<>();
+            Map<Long, String> observed = new HashMap<>();
             int count = cases.stream().mapToInt(branch -> observeCases(new TreePath(path, branch), branch, observed))
                 .sum();
-            AttributedSourceFacts.this.counts.merge(site, count, Math::max);
-            if (!observed.isEmpty()) {
-                Map<Long, ConstantValue> caseLabels = AttributedSourceFacts.this.labels.computeIfAbsent(site,
-                        ignored -> new HashMap<>());
-                observed.forEach((offset, value) -> caseLabels.merge(offset, value, ConstantValue::merge));
-            }
+            this.switches.add(new SourceFactSnapshot.Switch(this.file, start(path), count, observed));
         }
 
-        private int observeCases(TreePath branchPath, CaseTree branch, Map<Long, ConstantValue> observed) {
+        private int observeCases(TreePath branchPath, CaseTree branch, Map<Long, String> observed) {
             int count = 0;
             for (CaseLabelTree label : branch.getLabels()) {
                 if (!(label instanceof ConstantCaseLabelTree constant)) {
@@ -269,7 +321,7 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
                 if (isString(valuePath)) {
                     count++;
                     if (constantValue(valuePath, expression) instanceof String value) {
-                        observed.put(start(valuePath), new ConstantValue(value, 1));
+                        observed.put(start(valuePath), value);
                     }
                 }
             }

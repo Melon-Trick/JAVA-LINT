@@ -20,8 +20,6 @@ class InlineQualifiedTypeRuleTests {
 
     private static final String JAVA_FILE = "Example.java";
 
-    private static final String MODULE_FILE = "module-info.java";
-
     private static final String IMPORT_BINDINGS = """
             import java.util.Date;
             class Example {
@@ -78,7 +76,7 @@ class InlineQualifiedTypeRuleTests {
 
     @Test
     void checksServiceTypesInModuleDescriptorsWithoutTreatingModuleAndPackageNamesAsTypes() throws IOException {
-        assertEquals(SERVICE_NAMES, findings(MODULE_FILE, MODULE));
+        assertEquals(SERVICE_NAMES, findings(JavaSources.MODULE_DESCRIPTOR, MODULE));
     }
 
     private List<Long> findings(String file, String source) throws IOException {

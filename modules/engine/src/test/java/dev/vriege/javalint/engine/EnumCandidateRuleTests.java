@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import dev.vriege.javalint.api.Finding;
@@ -22,6 +23,10 @@ class EnumCandidateRuleTests {
 
     private static final String MODES_FILE = "Modes.java";
     private static final String DISPATCH_FILE = "Dispatch.java";
+    private static final String LINKED_FACTS = "linked-facts.json";
+
+    private static final String UNLINKED_FACTS = "unlinked-facts.json";
+
     private static final String MODES = """
             package example;
             interface Modes {
@@ -123,6 +128,32 @@ class EnumCandidateRuleTests {
         SourceClassPath dependencies = new SourceClassPath(Set.of(consumer), List.of(output));
         List<Finding> findings = CompiledSourceFixture.audit(audit, this.root, consumer, dependencies);
         assertEquals(CONSTANT_SWITCH_LINES, findings.stream().map(Finding::line).toList());
+    }
+
+    @Test
+    void matchesLiveAttributionWhenSharedSourcesUseDifferentClasspaths() throws IOException {
+        Path dependency = Files.writeString(this.root.resolve(MODES_FILE), MODES).toRealPath();
+        Path consumer = Files.writeString(this.root.resolve(DISPATCH_FILE), CONSTANT_CASES).toRealPath();
+        Path output = CompiledSourceFixture.compile(dependency, this.root);
+        SourceClassPath linked = new SourceClassPath(Set.of(consumer), List.of(output));
+        SourceClassPath unlinked = new SourceClassPath(Set.of(consumer), List.of());
+        Path linkedFacts = this.root.resolve(LINKED_FACTS);
+        Path unlinkedFacts = this.root.resolve(UNLINKED_FACTS);
+        JavaProjectAudit.writeSourceFacts(this.root, linked, linkedFacts);
+        JavaProjectAudit.writeSourceFacts(this.root, unlinked, unlinkedFacts);
+
+        List<SourceClassPath> scopes = List.of(linked, unlinked);
+        List<Finding> baseline = snapshotFindings(consumer, scopes, Map.of());
+
+        assertEquals(CONSTANT_SWITCH_LINES, baseline.stream().map(Finding::line).toList());
+        assertEquals(baseline, snapshotFindings(consumer, scopes, Map.of(linked, linkedFacts, unlinked, unlinkedFacts)));
+        assertEquals(baseline, snapshotFindings(consumer, scopes, Map.of(linked, linkedFacts)));
+    }
+
+    private List<Finding> snapshotFindings(Path source, List<SourceClassPath> scopes,
+            Map<SourceClassPath, Path> snapshots) throws IOException {
+        RegistrationInputs resources = new RegistrationInputs(Set.of(), Set.of(), Set.of());
+        return engine().audit(this.root, List.of(source), Set.of(), resources, scopes, snapshots).findings();
     }
 
     private List<Finding> audit(String source) throws IOException {

@@ -40,6 +40,10 @@ public final class JavaLintPlugin implements Plugin<Project> {
 
     private static final String REPORT = "reports/java-lint/findings.json";
 
+    private static final String FACTS_TASK_SUFFIX = "Facts";
+
+    private static final String FACTS_FILE = "java-lint/facts/%s.json";
+
     private static final String GENERATED_SOURCES = "**/build/**";
 
     @Override
@@ -79,15 +83,31 @@ public final class JavaLintPlugin implements Plugin<Project> {
                 .map(JavaLintPlugin::registrationResources).toList()));
         });
         sets.configureEach(sourceSet -> {
-            lint.configure(task -> registerInputs(task, project, sourceSet, root));
+            SourceSetClassPath classPath = sourceFacts(project, root, sourceSet, lint);
+            lint.configure(task -> registerInputs(task, project, sourceSet, root, classPath));
             SonarLintWiringRule.attach(project, root, CHECK, sourceSet);
         });
     }
 
-    private static void registerInputs(JavaLintTask task, Project project, SourceSet sourceSet, Project root) {
-        FileCollection sourceFiles = sources(sourceSet);
-        task.getSources().from(sourceFiles);
-        task.getSourceClassPaths().add(new SourceSetClassPath(sourceFiles, dependencies(project, sourceSet)));
+    private static SourceSetClassPath sourceFacts(Project project, Project root, SourceSet sourceSet,
+            TaskProvider<JavaLintTask> lint) {
+        SourceSetClassPath classPath = new SourceSetClassPath(sources(sourceSet), dependencies(project, sourceSet));
+        TaskProvider<JavaLintFactsTask> facts = project.getTasks().register(sourceSet.getTaskName(AUDIT, FACTS_TASK_SUFFIX),
+                JavaLintFactsTask.class, task -> {
+                    task.getRoot().set(root.getLayout().getProjectDirectory());
+                    task.getInput().set(classPath);
+                    task.getSnapshot().set(project.getLayout().getBuildDirectory()
+                        .file(FACTS_FILE.formatted(sourceSet.getName())));
+                    task.mustRunAfter(project.provider(() -> classpathProducers(sourceSet, task)));
+                });
+        RequiredAnalysis.attach(lint, facts);
+        return new SourceSetClassPath(classPath.sources(), classPath.entries(), facts.flatMap(JavaLintFactsTask::getSnapshot));
+    }
+
+    private static void registerInputs(JavaLintTask task, Project project, SourceSet sourceSet, Project root,
+            SourceSetClassPath classPath) {
+        task.getSources().from(classPath.sources());
+        task.getSourceClassPaths().add(classPath);
         task.mustRunAfter(project.provider(() -> classpathProducers(sourceSet, task)));
         task.getRegistrationResources().from(registrationResources(sourceSet));
         task.getRegistrationRoots().addAll(sourceSet.getResources().getSourceDirectories().getElements()

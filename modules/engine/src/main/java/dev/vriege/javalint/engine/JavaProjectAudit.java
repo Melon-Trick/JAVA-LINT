@@ -90,7 +90,32 @@ public final class JavaProjectAudit {
     /** Audits build inputs with the dependencies visible to each source set. */
     public AuditReport audit(Path project, List<Path> inputs, Set<Path> testSources, RegistrationInputs resources,
             List<SourceClassPath> classPaths) throws IOException {
-        return audit(project, inputs, Optional.of(testSources), resources, classPaths);
+        return audit(project, inputs, testSources, resources, classPaths, Map.of());
+    }
+
+    /** Audits build inputs with reusable compiler facts produced for the supplied scopes. */
+    public AuditReport audit(Path project, List<Path> inputs, Set<Path> testSources, RegistrationInputs resources,
+            List<SourceClassPath> classPaths, Map<SourceClassPath, Path> snapshots) throws IOException {
+        return audit(project, inputs, Optional.of(testSources), resources, classPaths, snapshots);
+    }
+
+    /** Writes compiler facts for one build-managed group of sources and dependencies. */
+    public static void writeSourceFacts(Path project, SourceClassPath scope, Path output) throws IOException {
+        Path root = project.toRealPath();
+        List<Path> candidates = validateInputs(root, List.copyOf(scope.sources()));
+        List<Path> sources = candidates.stream().filter(file -> !JavaSources.isModuleDescriptor(file)).toList();
+        JavaCompiler compiler = requireCompiler();
+        try (StandardJavaFileManager files = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8)) {
+            AttributedSourceFacts.compile(root, compiler, files, sources, scope.entries()).write(output);
+        }
+    }
+
+    private static JavaCompiler requireCompiler() {
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            throw new IllegalStateException(JDK_REQUIRED);
+        }
+        return compiler;
     }
 
     private static RegistrationInputs inferredResources(Path root, List<Path> resources) {
@@ -103,14 +128,17 @@ public final class JavaProjectAudit {
 
     private AuditReport audit(Path project, List<Path> inputs, Optional<Set<Path>> testSources,
             RegistrationInputs resources, List<SourceClassPath> classPaths) throws IOException {
+        return audit(project, inputs, testSources, resources, classPaths, Map.of());
+    }
+
+    private AuditReport audit(Path project, List<Path> inputs, Optional<Set<Path>> testSources,
+            RegistrationInputs resources, List<SourceClassPath> classPaths, Map<SourceClassPath, Path> snapshots)
+            throws IOException {
         Path root = project.toRealPath();
         if (inputs.isEmpty()) {
             return new AuditReport(0, this.registry.rules().size(), List.of());
         }
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        if (compiler == null) {
-            throw new IllegalStateException(JDK_REQUIRED);
-        }
+        JavaCompiler compiler = requireCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         List<Finding> findings = new ArrayList<>();
         List<SourceFile> sources;
@@ -120,14 +148,14 @@ public final class JavaProjectAudit {
             diagnostics.getDiagnostics().stream().filter(entry -> entry.getKind() == Diagnostic.Kind.ERROR)
                 .map(entry -> parseFailure(root, entry)).forEach(findings::add);
             TopLevelTypes typeUsage = typeUsage(root, sources, testSources, resources);
-            evaluate(root, sources, findings, typeUsage, classPaths, compiler, files);
+            AttributedSourceFacts facts = new AttributedSourceFacts(root, compiler, files, sources, classPaths, snapshots);
+            evaluate(root, sources, findings, typeUsage, classPaths, compiler, facts);
         }
         return report(sources.size(), findings);
     }
 
     private void evaluate(Path root, List<SourceFile> sources, List<Finding> findings, TopLevelTypes typeUsage,
-            List<SourceClassPath> classPaths, JavaCompiler compiler, StandardJavaFileManager files) throws IOException {
-        AttributedSourceFacts facts = new AttributedSourceFacts(compiler, files, sources, classPaths);
+            List<SourceClassPath> classPaths, JavaCompiler compiler, AttributedSourceFacts facts) throws IOException {
         try (StandardJavaFileManager dependencies = compiler.getStandardFileManager(null, Locale.ROOT,
                 StandardCharsets.UTF_8)) {
             CompiledTypes compiled = classPaths.isEmpty() ? CompiledTypes.EMPTY
