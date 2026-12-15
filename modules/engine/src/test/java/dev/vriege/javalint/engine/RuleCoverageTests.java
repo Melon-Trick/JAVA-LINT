@@ -146,6 +146,77 @@ class RuleCoverageTests {
             }
             """;
 
+    private static final String SWITCH_CASE_WINDOWS = """
+            class Worker {
+                void work(int mode) {
+                    switch (mode) {
+                        case 0:
+                            read();
+                            write();
+                            checkpoint();
+                            break;
+                        case 1:
+                            read();
+                            write();
+                            checkpoint();
+                            break;
+                        default:
+                            return;
+                    }
+                }
+            }
+            """;
+
+    private static final String SEPARATE_CASE_WINDOWS = """
+            class Worker {
+                void work(int mode) {
+                    switch (mode) {
+                        case 0:
+                            read();
+                        case 1:
+                            write();
+                        case 2:
+                            checkpoint();
+                    }
+                    switch (mode) {
+                        case 3:
+                            read();
+                        case 4:
+                            write();
+                        case 5:
+                            checkpoint();
+                    }
+                }
+            }
+            """;
+
+    private static final String REPEATED_LINKED_WINDOWS = """
+            class Worker {
+                void first() {
+                    read();
+                    write();
+                    checkpoint();
+                }
+                void second() {
+                    read();
+                    write();
+                    checkpoint();
+                    prepare();
+                    run();
+                    cleanup();
+                }
+                void third() {
+                    prepare();
+                    run();
+                    cleanup();
+                }
+            }
+            """;
+
+    private static final long SECOND_CASE_BODY_LINE = 10;
+
+    private static final List<Long> LINKED_REPEAT_LINES = List.of(8L, 16L);
+
     private static final long SAME_BLOCK_REPEAT_LINE = 6;
     private static final String BINDINGS = """
             class Worker {
@@ -324,6 +395,24 @@ class RuleCoverageTests {
         assertEquals(List.of(SAME_BLOCK_REPEAT_LINE), audit.audit(this.root).findings().stream().map(Finding::line).toList());
         write(WORKER_FILE, OVERLAPPING_WINDOWS);
         assertEquals(List.of(), audit.audit(this.root).findings());
+    }
+
+    @Test
+    void comparesStatementSequencesWithinIndividualSwitchCaseGroups() throws IOException {
+        JavaRuleRegistry registry = new JavaRuleRegistry(List.of(new DuplicateLogicWindowRule(MIN_REPEATED_NODES)));
+        JavaProjectAudit audit = new JavaProjectAudit(registry);
+        write(WORKER_FILE, SWITCH_CASE_WINDOWS);
+        assertEquals(List.of(SECOND_CASE_BODY_LINE), audit.audit(this.root).findings().stream().map(Finding::line).toList());
+        write(WORKER_FILE, SEPARATE_CASE_WINDOWS);
+        assertEquals(List.of(), audit.audit(this.root).findings());
+    }
+
+    @Test
+    void indexesNewWindowsAfterReportingTheFirstRepeatInAStatementList() throws IOException {
+        JavaRuleRegistry registry = new JavaRuleRegistry(List.of(new DuplicateLogicWindowRule(MIN_REPEATED_NODES)));
+        JavaProjectAudit audit = new JavaProjectAudit(registry);
+        write(WORKER_FILE, REPEATED_LINKED_WINDOWS);
+        assertEquals(LINKED_REPEAT_LINES, audit.audit(this.root).findings().stream().map(Finding::line).toList());
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreeScanner;
@@ -39,24 +40,36 @@ public final class DuplicateLogicWindowRule extends JavaRule {
             new TreeScanner<Void, Void>() {
                 @Override
                 public Void visitBlock(BlockTree block, Void unused) {
-                    check(context, source, block, windows);
+                    check(context, source, block, block.getStatements(), windows);
                     return super.visitBlock(block, unused);
+                }
+
+                @Override
+                public Void visitCase(CaseTree branch, Void unused) {
+                    if (branch.getCaseKind() == CaseTree.CaseKind.STATEMENT) {
+                        check(context, source, branch, branch.getStatements(), windows);
+                    }
+                    return super.visitCase(branch, unused);
                 }
             }.scan(source.tree(), null);
         }
     }
 
-    private void check(RuleContext context, SourceFile source, BlockTree block, Map<List<String>, Location> windows) {
-        List<? extends StatementTree> statements = block.getStatements();
+    private void check(RuleContext context, SourceFile source, Tree owner, List<? extends StatementTree> statements,
+            Map<List<String>, Location> windows) {
+        if (statements.size() < MIN_WINDOW_STATEMENTS) {
+            return;
+        }
         List<Statement> syntax = statements.stream().map(Statement::of).toList();
+        boolean reported = false;
         for (int first = 0; first <= syntax.size() - MIN_WINDOW_STATEMENTS; first++) {
             List<String> code = fingerprint(syntax, first);
             if (!code.isEmpty()) {
                 StatementTree start = statements.get(first);
-                Location original = windows.putIfAbsent(code, new Location(source, start, block, first));
-                if (original != null && original.precedes(block, first, code.size())) {
+                Location original = windows.putIfAbsent(code, new Location(source, start, owner, first));
+                if (!reported && original != null && original.precedes(owner, first, code.size())) {
                     report(context, source, start, message(context, original));
-                    break;
+                    reported = true;
                 }
             }
         }
@@ -105,10 +118,10 @@ public final class DuplicateLogicWindowRule extends JavaRule {
 
     }
 
-    private record Location(SourceFile source, StatementTree statement, BlockTree block, int index) {
+    private record Location(SourceFile source, StatementTree statement, Tree owner, int index) {
 
-        private boolean precedes(BlockTree currentBlock, int currentIndex, int statementCount) {
-            return this.block != currentBlock || currentIndex - this.index >= statementCount;
+        private boolean precedes(Tree currentOwner, int currentIndex, int statementCount) {
+            return this.owner != currentOwner || currentIndex - this.index >= statementCount;
         }
 
     }

@@ -34,7 +34,9 @@ and primitive casts. For example, `1 << 8` matches `256`, and
 follow Java at each operator before any enclosing string conversion. Calls,
 unresolved names, conditional expressions and integer division by zero stay
 outside this comparison. Duplicate statement sequences are reported across
-blocks and for separate occurrences within a single block.
+blocks and `switch` case groups and for separate occurrences within the same
+statement list. Each list reports its first repeat and continues indexing later
+sequences so other lists can refer to them.
 
 The service-locator rule permits direct lookups on assembly method parameters
 in assembly types. Lookups on stored registries and calls inside callbacks
