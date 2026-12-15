@@ -48,9 +48,12 @@ for a closed set and a registry for values supplied by providers.
 
 The version-catalog review recognizes identifiers assembled from constant
 expressions and distinct entries stored in fields of the same Java type.
-For separate fields it looks for an explicit version marker, a dotted
-version or a version with a variant suffix. Bare numeric field suffixes
-also describe positions, dimensions and fixture IDs.
+For string fields, it also resolves compile-time values built from imported or
+qualified constants using the declaring source set's classpath. Values supplied
+at runtime and conflicting values across source sets remain unresolved. For
+separate fields the rule looks for an explicit version marker, a dotted version
+or a version with a variant suffix. Bare numeric field suffixes also describe
+positions, dimensions and fixture IDs.
 
 ## Add a rule
 

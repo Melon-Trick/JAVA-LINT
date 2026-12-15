@@ -127,12 +127,12 @@ public final class JavaProjectAudit {
 
     private void evaluate(Path root, List<SourceFile> sources, List<Finding> findings, TopLevelTypes typeUsage,
             List<SourceClassPath> classPaths, JavaCompiler compiler, StandardJavaFileManager files) throws IOException {
-        AttributedSwitches switches = new AttributedSwitches(compiler, files, sources, classPaths);
+        AttributedSourceFacts facts = new AttributedSourceFacts(compiler, files, sources, classPaths);
         try (StandardJavaFileManager dependencies = compiler.getStandardFileManager(null, Locale.ROOT,
                 StandardCharsets.UTF_8)) {
             CompiledTypes compiled = classPaths.isEmpty() ? CompiledTypes.EMPTY
                     : new DependencyClassFiles(dependencies, classPaths);
-            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage, compiled, switches));
+            this.registry.evaluate(new RuleContext(root, sources, findings::add, typeUsage, compiled, facts, facts));
         }
         catch (UncheckedIOException failure) {
             throw failure.getCause();

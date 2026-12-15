@@ -3,13 +3,16 @@
 package dev.vriege.javalint.rules.style;
 
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ConditionalExpressionTree;
@@ -25,6 +28,7 @@ import com.sun.source.util.TreeScanner;
 
 import dev.vriege.javalint.api.Finding.Severity;
 import dev.vriege.javalint.api.RuleContext;
+import dev.vriege.javalint.api.SourceConstants.Field;
 import dev.vriege.javalint.api.SourceFile;
 import dev.vriege.javalint.rules.ConstantExpression;
 import dev.vriege.javalint.rules.SourceRule;
@@ -58,12 +62,30 @@ public final class HardcodedCatalogRule extends SourceRule {
 
     @Override
     protected void evaluate(RuleContext context, SourceFile source) {
+        List<FieldCatalog> catalogs = new ArrayList<>();
+        Set<Field> requested = new HashSet<>();
+        scan(context, source, catalogs, requested);
+        Map<Field, String> resolved = context.sourceConstants().stringValues(requested);
+        for (FieldCatalog catalog : catalogs) {
+            checkConstantFields(context, catalog, resolved);
+        }
+    }
+
+    private void scan(RuleContext context, SourceFile source, List<FieldCatalog> catalogs, Set<Field> requested) {
         boolean importsDigest = source.tree().getImports().stream()
             .anyMatch(node -> !node.isStatic() && DIGEST_TYPE.equals(node.getQualifiedIdentifier().toString()));
         new TreeScanner<Void, Void>() {
             @Override
             public Void visitClass(ClassTree node, Void unused) {
-                checkConstantFields(context, source, node);
+                List<CatalogField> fields = constantFields(source, node);
+                if (fields.size() > 1) {
+                    catalogs.add(new FieldCatalog(source, fields));
+                    for (CatalogField field : fields) {
+                        if (field.literal() == null) {
+                            requested.add(field.site());
+                        }
+                    }
+                }
                 return super.visitClass(node, unused);
             }
 
@@ -81,13 +103,48 @@ public final class HardcodedCatalogRule extends SourceRule {
         }.scan(source.tree(), null);
     }
 
-    private void checkConstantFields(RuleContext context, SourceFile source, ClassTree owner) {
-        CatalogVersions versions = new CatalogVersions(FIELD_VERSION_START);
+    private static List<CatalogField> constantFields(SourceFile source, ClassTree owner) {
+        List<CatalogField> fields = new ArrayList<>();
         for (Tree member : owner.getMembers()) {
-            if (member instanceof VariableTree field
-                    && ConstantExpression.declaredValue(field, owner.getKind()) instanceof String value
-                    && !isDigestAlgorithm(value) && versions.observe(value)) {
-                report(context, source, field, MESSAGE);
+            if (member instanceof VariableTree field && ConstantExpression.isConstantField(field, owner.getKind())) {
+                if (ConstantExpression.value(field.getInitializer()) instanceof String value) {
+                    if (CatalogVersions.fieldCandidate(value)) {
+                        fields.add(new CatalogField(field, value, null));
+                    }
+                }
+                else if (potentialStringConstant(field)) {
+                    long offset = source.positions().getStartPosition(source.tree(), field);
+                    Field site = new Field(source.path(), offset, field.getName().toString());
+                    fields.add(new CatalogField(field, null, site));
+                }
+            }
+        }
+        return List.copyOf(fields);
+    }
+
+    private static boolean potentialStringConstant(VariableTree field) {
+        Tree type = field.getType();
+        if (type instanceof AnnotatedTypeTree annotated) {
+            type = annotated.getUnderlyingType();
+        }
+        String spelling = type.toString();
+        ExpressionTree initializer = field.getInitializer();
+        if (initializer == null || !(String.class.getSimpleName().equals(spelling)
+                || String.class.getName().equals(spelling))) {
+            return false;
+        }
+        return switch (initializer.getKind()) {
+            case IDENTIFIER, MEMBER_SELECT, PLUS, PARENTHESIZED, CONDITIONAL_EXPRESSION, TYPE_CAST -> true;
+            default -> false;
+        };
+    }
+
+    private void checkConstantFields(RuleContext context, FieldCatalog catalog, Map<Field, String> resolved) {
+        CatalogVersions versions = new CatalogVersions(FIELD_VERSION_START);
+        for (CatalogField field : catalog.fields()) {
+            String value = (field.literal() != null) ? field.literal() : resolved.get(field.site());
+            if (value != null && !isDigestAlgorithm(value) && versions.observe(value)) {
+                report(context, catalog.source(), field.tree(), MESSAGE);
             }
         }
     }
@@ -102,6 +159,12 @@ public final class HardcodedCatalogRule extends SourceRule {
         return DIGEST_ALGORITHM.matcher(value).matches();
     }
 
+    private record CatalogField(VariableTree tree, String literal, Field site) {
+    }
+
+    private record FieldCatalog(SourceFile source, List<CatalogField> fields) {
+    }
+
     private static final class CatalogVersions {
 
         private final Pattern versionStart;
@@ -112,6 +175,11 @@ public final class HardcodedCatalogRule extends SourceRule {
 
         CatalogVersions(Pattern versionStart) {
             this.versionStart = versionStart;
+        }
+
+        static boolean fieldCandidate(String value) {
+            return !isDigestAlgorithm(value) && IDENTIFIER.matcher(value).matches()
+                    && FIELD_VERSION_START.matcher(value).find();
         }
 
         boolean observe(String value) {
@@ -163,7 +231,7 @@ public final class HardcodedCatalogRule extends SourceRule {
                 return super.visitMethodInvocation(node, unused);
             }
             Boolean algorithm = scanDigestArgument(node.getArguments().getFirst());
-            return reduce(scan(node.getArguments().subList(1, node.getArguments().size()), unused), algorithm);
+            return reduce(super.scan(node.getArguments().subList(1, node.getArguments().size()), unused), algorithm);
         }
 
         private boolean isDigestFactory(Tree selector) {
@@ -183,10 +251,10 @@ public final class HardcodedCatalogRule extends SourceRule {
             }
             return switch (algorithm) {
                 case ParenthesizedTree parenthesized -> scanDigestArgument(parenthesized.getExpression());
-                case ConditionalExpressionTree choice -> reduce(scan(choice.getCondition(), null),
+                case ConditionalExpressionTree choice -> reduce(super.scan(choice.getCondition(), null),
                         reduce(scanDigestArgument(choice.getTrueExpression()),
                                 scanDigestArgument(choice.getFalseExpression())));
-                default -> scan(algorithm, null);
+                default -> super.scan(algorithm, null);
             };
         }
 

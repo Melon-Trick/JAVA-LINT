@@ -3,16 +3,10 @@
 package dev.vriege.javalint.engine;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
-
-import javax.tools.JavaCompiler;
-import javax.tools.StandardJavaFileManager;
-import javax.tools.StandardLocation;
-import javax.tools.ToolProvider;
 
 import dev.vriege.javalint.api.Finding;
 import dev.vriege.javalint.api.Finding.Severity;
@@ -23,13 +17,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EnumCandidateRuleTests {
 
     private static final String MODES_FILE = "Modes.java";
     private static final String DISPATCH_FILE = "Dispatch.java";
-    private static final String COMPILED = "compiled";
     private static final String MODES = """
             package example;
             interface Modes {
@@ -124,26 +116,13 @@ class EnumCandidateRuleTests {
     void recognizesCasesFromCompiledDependenciesOnlyWhenTheSourceCanSeeThem() throws IOException {
         Path dependency = Files.writeString(this.root.resolve(MODES_FILE), MODES).toRealPath();
         Path consumer = Files.writeString(this.root.resolve(DISPATCH_FILE), CONSTANT_CASES).toRealPath();
-        Path output = Files.createDirectory(this.root.resolve(COMPILED));
-        compile(dependency, output);
+        Path output = CompiledSourceFixture.compile(dependency, this.root);
 
         JavaProjectAudit audit = engine();
-        RegistrationInputs registrations = new RegistrationInputs(Set.of(), Set.of(), Set.of());
-        List<Path> sources = List.of(consumer);
-        assertEquals(List.of(), audit.audit(this.root, sources, Set.of(), registrations).findings());
-        SourceClassPath dependencies = new SourceClassPath(Set.copyOf(sources), List.of(output));
-        List<Finding> findings = audit.audit(this.root, sources, Set.of(), registrations, List.of(dependencies))
-            .findings();
+        assertEquals(List.of(), CompiledSourceFixture.audit(audit, this.root, consumer));
+        SourceClassPath dependencies = new SourceClassPath(Set.of(consumer), List.of(output));
+        List<Finding> findings = CompiledSourceFixture.audit(audit, this.root, consumer, dependencies);
         assertEquals(CONSTANT_SWITCH_LINES, findings.stream().map(Finding::line).toList());
-    }
-
-    private static void compile(Path source, Path output) throws IOException {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        try (StandardJavaFileManager files = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
-            files.setLocationFromPaths(StandardLocation.CLASS_OUTPUT, List.of(output));
-            assertTrue(compiler.getTask(null, files, null, List.of(), null,
-                    files.getJavaFileObjectsFromPaths(List.of(source))).call());
-        }
     }
 
     private List<Finding> audit(String source) throws IOException {

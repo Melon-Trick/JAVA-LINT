@@ -26,9 +26,12 @@ public final class ConstantExpression {
     }
 
     public static Object declaredValue(VariableTree field, Tree.Kind owner) {
-        boolean constant = field.getModifiers().getFlags().containsAll(STATIC_FINAL)
+        return isConstantField(field, owner) ? value(field.getInitializer()) : null;
+    }
+
+    public static boolean isConstantField(VariableTree field, Tree.Kind owner) {
+        return field.getModifiers().getFlags().containsAll(STATIC_FINAL)
                 || owner == Tree.Kind.INTERFACE || owner == Tree.Kind.ANNOTATION_TYPE;
-        return constant ? value(field.getInitializer()) : null;
     }
 
     public static Object value(ExpressionTree expression) {

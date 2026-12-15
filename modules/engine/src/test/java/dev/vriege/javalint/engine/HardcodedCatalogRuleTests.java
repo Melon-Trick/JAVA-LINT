@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 
 import dev.vriege.javalint.api.Finding;
 import dev.vriege.javalint.api.Finding.Severity;
@@ -22,6 +23,56 @@ class HardcodedCatalogRuleTests {
     private static final List<Long> VERSIONED_CATALOG_FINDING_LINES = List.of(2L, 4L);
 
     private static final String FIXTURE_FILE = "Catalog.java";
+
+    private static final String VERSIONS_FILE = "Versions.java";
+
+    private static final String ALTERNATE = "alternate";
+
+    private static final String CATALOG_FAMILY = "cloud/provider";
+
+    private static final String ALTERNATE_FAMILY = "private/provider";
+
+    private static final String VERSION_PARTS = """
+            package example;
+            public interface Versions {
+                String FAMILY = "cloud/provider";
+                int RELEASE = 6;
+            }
+            """;
+
+    private static final String ALIASED_CATALOG = """
+            package example;
+            import static example.Versions.RELEASE;
+            class Catalog {
+                static final String FIRST = Versions.FAMILY + '-' + RELEASE + ".2-sol";
+                static final String REPEATED = FIRST;
+                static final String SECOND = Versions.FAMILY + '-' + RELEASE + ".2-astra";
+                static final String THIRD = Versions.FAMILY + '-' + RELEASE + ".1-terra";
+                static final String FROM_SERVICE = Versions.FAMILY + System.getProperty("user.name");
+                static class Separate {
+                    static final String FIRST = Versions.FAMILY + "-4.1-sol";
+                }
+            }
+            """;
+
+    private static final String SHARED_DECLARATION = """
+            package example;
+            import static example.Versions.RELEASE;
+            class Catalog {
+                static final String FIRST = Versions.FAMILY + '-' + RELEASE + ".2-sol",
+                        SECOND = Versions.FAMILY + '-' + RELEASE + ".2-astra";
+            }
+            """;
+
+    private static final String SINGLE_STATIC_VERSION = """
+            package example;
+            class Catalog {
+                static final String STATIC = Versions.FAMILY + "-6.2-sol";
+                static final String DYNAMIC = Versions.FAMILY + System.getProperty("user.name");
+            }
+            """;
+
+    private static final List<Long> ALIASED_CATALOG_LINES = List.of(6L);
 
     private static final String VERSIONED_CATALOG = """
             class Catalog {
@@ -205,10 +256,63 @@ class HardcodedCatalogRuleTests {
         assertEquals(List.of(), audit(COMPOSED_DIGESTS));
     }
 
+    @Test
+    void recognizesCatalogFieldsBuiltFromImportedAndQualifiedConstants() throws IOException {
+        Files.writeString(this.root.resolve(VERSIONS_FILE), VERSION_PARTS);
+
+        assertEquals(ALIASED_CATALOG_LINES, audit(ALIASED_CATALOG).stream().map(Finding::line).toList());
+        assertEquals(List.of(), audit(SINGLE_STATIC_VERSION));
+    }
+
+    @Test
+    void distinguishesConstantFieldsDeclaredInTheSameStatement() throws IOException {
+        Files.writeString(this.root.resolve(VERSIONS_FILE), VERSION_PARTS);
+
+        assertEquals(1, audit(SHARED_DECLARATION).size());
+    }
+
+    @Test
+    void onlyResolvesImportedValuesVisibleOnTheBuildClasspath() throws IOException {
+        Path dependency = Files.writeString(this.root.resolve(VERSIONS_FILE), VERSION_PARTS).toRealPath();
+        Path consumer = Files.writeString(this.root.resolve(FIXTURE_FILE), ALIASED_CATALOG).toRealPath();
+        Path output = CompiledSourceFixture.compile(dependency, this.root);
+
+        JavaProjectAudit audit = engine();
+        assertEquals(List.of(), CompiledSourceFixture.audit(audit, this.root, consumer));
+        SourceClassPath dependencies = new SourceClassPath(Set.of(consumer), List.of(output));
+        List<Finding> findings = CompiledSourceFixture.audit(audit, this.root, consumer, dependencies);
+        assertEquals(ALIASED_CATALOG_LINES, findings.stream().map(Finding::line).toList());
+    }
+
+    @Test
+    void doesNotChooseBetweenConflictingValuesForASharedSourceFile() throws IOException {
+        Path dependency = Files.writeString(this.root.resolve(VERSIONS_FILE), VERSION_PARTS);
+        Path alternate = Files.createDirectory(this.root.resolve(ALTERNATE));
+        Path conflicting = Files.writeString(alternate.resolve(VERSIONS_FILE),
+                VERSION_PARTS.replace(CATALOG_FAMILY, ALTERNATE_FAMILY));
+        Path consumer = Files.writeString(this.root.resolve(FIXTURE_FILE), ALIASED_CATALOG).toRealPath();
+        Set<Path> sources = Set.of(consumer);
+        SourceClassPath first = new SourceClassPath(sources,
+                List.of(CompiledSourceFixture.compile(dependency, this.root)));
+        SourceClassPath second = new SourceClassPath(sources,
+                List.of(CompiledSourceFixture.compile(conflicting, alternate)));
+        SourceClassPath missing = new SourceClassPath(sources, List.of());
+
+        JavaProjectAudit audit = engine();
+        assertEquals(List.of(), CompiledSourceFixture.audit(audit, this.root, consumer, first, second));
+        assertEquals(List.of(), CompiledSourceFixture.audit(audit, this.root, consumer, first, missing));
+        assertEquals(ALIASED_CATALOG_LINES, CompiledSourceFixture.audit(audit, this.root, consumer, first, first)
+            .stream().map(Finding::line).toList());
+    }
+
     private List<Finding> audit(String source) throws IOException {
         Files.writeString(this.root.resolve(FIXTURE_FILE), source);
+        return engine().audit(this.root).findings();
+    }
+
+    private static JavaProjectAudit engine() {
         JavaRuleRegistry registry = new JavaRuleRegistry(List.of(new HardcodedCatalogRule()));
-        return new JavaProjectAudit(registry).audit(this.root).findings();
+        return new JavaProjectAudit(registry);
     }
 
 }
