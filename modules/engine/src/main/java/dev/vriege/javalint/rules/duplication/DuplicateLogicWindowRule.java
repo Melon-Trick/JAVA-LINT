@@ -23,6 +23,8 @@ public final class DuplicateLogicWindowRule extends JavaRule {
 
     private static final String MESSAGE = "The statement sequence repeats logic in %s:%d. Consider a shared helper.";
 
+    private static final int MIN_WINDOW_STATEMENTS = 2;
+
     private final int minimumNodes;
 
     public DuplicateLogicWindowRule(int minimumNodes) {
@@ -47,7 +49,7 @@ public final class DuplicateLogicWindowRule extends JavaRule {
     private void check(RuleContext context, SourceFile source, BlockTree block, Map<List<String>, Location> windows) {
         List<? extends StatementTree> statements = block.getStatements();
         List<Statement> syntax = statements.stream().map(Statement::of).toList();
-        for (int first = 0; first + 1 < syntax.size(); first++) {
+        for (int first = 0; first <= syntax.size() - MIN_WINDOW_STATEMENTS; first++) {
             List<String> code = fingerprint(syntax, first);
             if (!code.isEmpty()) {
                 StatementTree start = statements.get(first);
@@ -63,12 +65,15 @@ public final class DuplicateLogicWindowRule extends JavaRule {
     private List<String> fingerprint(List<Statement> syntax, int first) {
         int nodes = 0;
         List<String> code = new ArrayList<>();
-        for (int next = first; next < syntax.size() && nodes < this.minimumNodes; next++) {
+        for (int next = first; next < syntax.size(); next++) {
             Statement statement = syntax.get(next);
             code.add(statement.text());
             nodes += statement.nodes();
+            if (code.size() >= MIN_WINDOW_STATEMENTS && nodes >= this.minimumNodes) {
+                return List.copyOf(code);
+            }
         }
-        return nodes >= this.minimumNodes && code.size() > 1 ? List.copyOf(code) : List.of();
+        return List.of();
     }
 
     private static String message(RuleContext context, Location original) {

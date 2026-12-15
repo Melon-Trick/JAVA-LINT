@@ -102,6 +102,26 @@ class RuleCoverageTests {
     private static final String APPLY_DISCOUNT = "changed";
     private static final String ROUND_RESULT = "changed + 1";
 
+    private static final String LARGE_LEADING_STATEMENT = """
+            class %s {
+                int work(int value) {
+                    int adjusted = (value * 4 + 8) / 2;
+                    %s;
+                    return adjusted;
+                }
+
+                int singleStatement(int value) {
+                    return (value * 4 + 8) / 2;
+                }
+            }
+            """;
+
+    private static final String DOUBLE_RESULT = "adjusted *= 2";
+
+    private static final String INCREMENT_RESULT = "adjusted++";
+
+    private static final long LARGE_LEADING_STATEMENT_LINE = 3;
+
     private static final String REPEATED_IN_BLOCK = """
             class Worker {
                 void work() {
@@ -281,6 +301,19 @@ class RuleCoverageTests {
         assertEquals(Set.of(DuplicateLogicWindowRule.RULE_ID), ruleIds(rules));
         write(OTHER_WORKER, SIMPLE_STRUCTURE);
         assertEquals(Set.of(), ruleIds(rules));
+    }
+
+    @Test
+    void detectsRepeatedWindowsStartingWithAStatementThatAlreadyMeetsTheSizeThreshold() throws IOException {
+        JavaRuleRegistry registry = new JavaRuleRegistry(List.of(new DuplicateLogicWindowRule(MIN_REPEATED_NODES)));
+        JavaProjectAudit audit = new JavaProjectAudit(registry);
+        write(WORKER_FILE, LARGE_LEADING_STATEMENT.formatted(ORIGINAL_WORKER, DOUBLE_RESULT));
+        write(OTHER_WORKER, LARGE_LEADING_STATEMENT.formatted(SECOND_WORKER, INCREMENT_RESULT));
+        assertEquals(List.of(), audit.audit(this.root).findings());
+
+        write(OTHER_WORKER, LARGE_LEADING_STATEMENT.formatted(SECOND_WORKER, DOUBLE_RESULT));
+        assertEquals(List.of(LARGE_LEADING_STATEMENT_LINE),
+                audit.audit(this.root).findings().stream().map(Finding::line).toList());
     }
 
     @Test
