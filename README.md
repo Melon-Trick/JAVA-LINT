@@ -4,7 +4,7 @@ Project-wide Java auditing by riege (Melon-Trick), licensed under the MIT licens
 
 ## Run the audit
 
-Use JDK 25. `gradlew check --continue` runs the project rules, SonarLint and the existing verification tasks. The project-rule report is at `build/reports/java-lint/findings.json`. SonarLint retains its own source-set reports.
+Build with JDK 27. The plugin and CLI remain compatible with Java 25. `gradlew check --continue` runs the project rules, SonarLint and the existing verification tasks. The project-rule report is at `build/reports/java-lint/findings.json`. SonarLint retains its own source-set reports.
 
 `gradlew javaLint` runs the shared project rules on their own. The standalone engine writes the same JSON report and exits unsuccessfully when it finds violations.
 

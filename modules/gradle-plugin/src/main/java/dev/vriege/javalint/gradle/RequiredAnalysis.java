@@ -4,6 +4,7 @@ package dev.vriege.javalint.gradle;
 
 import org.gradle.api.GradleException;
 import org.gradle.api.Task;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.TaskState;
 import org.gradle.api.tasks.VerificationTask;
@@ -17,7 +18,7 @@ final class RequiredAnalysis {
     private RequiredAnalysis() {
     }
 
-    static void attach(TaskProvider<? extends Task> gate, TaskProvider<? extends Task> analysis) {
+    static void attach(TaskProvider<? extends Task> gate, Provider<? extends Task> analysis) {
         gate.configure(check -> {
             check.dependsOn(analysis);
             check.doFirst(ignored -> verify(analysis.get()));

@@ -76,7 +76,7 @@ public final class EnumCandidateRule extends JavaRule {
             report(context, source, node, MESSAGE);
         }
         else {
-            long start = source.positions().getStartPosition(source.tree(), node);
+            long start = source.startPosition(node);
             unresolved.put(new Site(source.path(), start), new Candidate(source, node));
         }
     }

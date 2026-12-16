@@ -126,7 +126,7 @@ public final class HardcodedCatalogRule extends SourceRule {
                     }
                 }
                 else if (potentialStringConstant(field)) {
-                    long offset = source.positions().getStartPosition(source.tree(), field);
+                    long offset = source.startPosition(field);
                     Field site = new Field(source.path(), offset, field.getName().toString());
                     fields.add(new CatalogField(field, null, site));
                 }
@@ -262,7 +262,7 @@ public final class HardcodedCatalogRule extends SourceRule {
         }
 
         private boolean observeSwitch(Tree node, List<? extends CaseTree> cases) {
-            long start = this.source.positions().getStartPosition(this.source.tree(), node);
+            long start = this.source.startPosition(node);
             Site site = new Site(this.source.path(), start);
             List<String> attributed = this.values.get(site);
             if (attributed != null) {

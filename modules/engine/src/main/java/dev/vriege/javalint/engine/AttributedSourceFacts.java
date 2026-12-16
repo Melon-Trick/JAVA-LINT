@@ -41,6 +41,7 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
 
+import dev.vriege.javalint.api.CompilerPositions;
 import dev.vriege.javalint.api.SourceConstants;
 import dev.vriege.javalint.api.SourceFile;
 import dev.vriege.javalint.api.SourceSwitches;
@@ -342,14 +343,14 @@ final class AttributedSourceFacts implements SourceSwitches, SourceConstants {
         }
 
         private long start(TreePath path) {
-            return this.trees.getSourcePositions().getStartPosition(path.getCompilationUnit(), path.getLeaf());
+            return CompilerPositions.start(this.trees.getSourcePositions(), path.getCompilationUnit(), path.getLeaf());
         }
 
         private boolean valid(TreePath path) {
             CompilationUnitTree unit = path.getCompilationUnit();
             SourcePositions positions = this.trees.getSourcePositions();
-            long start = positions.getStartPosition(unit, path.getLeaf());
-            long end = positions.getEndPosition(unit, path.getLeaf());
+            long start = CompilerPositions.start(positions, unit, path.getLeaf());
+            long end = CompilerPositions.end(positions, unit, path.getLeaf());
             return this.rejected.stream().noneMatch(offset -> start <= offset && offset < end);
         }
 

@@ -1,13 +1,13 @@
 plugins {
     id 'base'
-    id 'name.remal.sonarlint' version '7.1.6' apply false
+    id 'name.remal.sonarlint' version '7.2.0' apply false
 }
 
 ext.junitBom = 'org.junit:junit-bom:6.0.3'
 
 allprojects {
     group = 'dev.vriege.java-lint'
-    version = '1.0.23'
+    version = '1.0.24'
 
     repositories {
         mavenCentral()
@@ -18,11 +18,12 @@ allprojects {
 subprojects {
     plugins.withId('java') {
         java {
-            toolchain.languageVersion = JavaLanguageVersion.of(25)
+            toolchain.languageVersion = JavaLanguageVersion.of(rootProject.providers.gradleProperty('javaToolchain').map { it.toInteger() }.get())
             withSourcesJar()
         }
         tasks.withType(JavaCompile).configureEach {
             options.encoding = 'UTF-8'
+            options.release = rootProject.providers.gradleProperty('javaRelease').map { it.toInteger() }
         }
         tasks.withType(Test).configureEach {
             useJUnitPlatform()

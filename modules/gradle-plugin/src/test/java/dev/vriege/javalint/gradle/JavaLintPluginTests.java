@@ -97,6 +97,13 @@ class JavaLintPluginTests {
     private static final String EXCLUDE = "-x";
     private static final String REQUIRED_ANALYSIS = "Required analysis did not run: ";
 
+    private static final String LATE_JAVA_SETTINGS = SETTINGS_CONTENT + "\ninclude('runtime')\n";
+    private static final String ROOT_PLUGIN_BUILD = "plugins { id 'dev.vriege.java-lint' }";
+    private static final String RUNTIME_BUILD_FILE = "runtime/" + BUILD;
+    private static final String RUNTIME_BUILD = "plugins { id 'java' }\nrepositories { mavenCentral() }";
+    private static final String RUNTIME_SOURCE = "runtime/" + READINESS_FILE;
+    private static final String RUNTIME_SONAR_PATH = ":runtime:sonarlintMain";
+
     private static final String CLASSPATH_BUILD = BASE_BUILD + """
             sourceSets.create('unlinked')
             def inherited = sourceSets.create('inherited')
@@ -170,6 +177,17 @@ class JavaLintPluginTests {
 
     @TempDir
     Path root;
+
+    @Test
+    void checksSonarLintWhenASubprojectAppliesJavaAfterTheRootPlugin() throws IOException {
+        write(SETTINGS, LATE_JAVA_SETTINGS);
+        write(BUILD, ROOT_PLUGIN_BUILD);
+        write(RUNTIME_BUILD_FILE, RUNTIME_BUILD);
+        write(RUNTIME_SOURCE, READINESS_SOURCE);
+        BuildResult result = runner().withArguments(JavaLintPlugin.CHECK, SINGLE_WORKER).build();
+        assertEquals(TaskOutcome.SUCCESS, result.task(RUNTIME_SONAR_PATH).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, result.task(CHECK_PATH).getOutcome());
+    }
 
     @Test
     void derivesTheAnalysisRoleFromTheOwningGradleTestTask() throws IOException {

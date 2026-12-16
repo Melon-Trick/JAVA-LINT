@@ -119,9 +119,9 @@ public final class InlineQualifiedTypeRule extends SourceRule {
     }
 
     private static boolean declaresLocalType(SourceFile source, BlockTree block, MemberSelectTree use, String name) {
-        long offset = source.positions().getStartPosition(source.tree(), use);
+        long offset = source.startPosition(use);
         return block.getStatements().stream()
-            .takeWhile(statement -> source.positions().getStartPosition(source.tree(), statement) <= offset)
+            .takeWhile(statement -> source.startPosition(statement) <= offset)
             .anyMatch(statement -> statement instanceof ClassTree type && type.getSimpleName().contentEquals(name));
     }
 

@@ -36,8 +36,12 @@ public record SourceFile(Path path, CompilationUnitTree tree, SourcePositions po
         return tree.getLineMap().getColumnNumber(start(node));
     }
 
+    public long startPosition(Tree node) {
+        return CompilerPositions.start(positions, tree, node);
+    }
+
     private long start(Tree node) {
-        return Math.max(0, positions.getStartPosition(tree, node));
+        return Math.max(0, startPosition(node));
     }
 
 }
