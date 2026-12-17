@@ -11,7 +11,6 @@ import java.util.stream.Collectors;
 
 import dev.vriege.javalint.api.Finding;
 import dev.vriege.javalint.rules.ProjectRules;
-import dev.vriege.javalint.rules.architecture.MinecraftTypeBoundaryRule;
 import dev.vriege.javalint.rules.duplication.DuplicateConstantRule;
 import dev.vriege.javalint.rules.duplication.DuplicateMethodRule;
 import dev.vriege.javalint.rules.style.EnumCandidateRule;
@@ -73,16 +72,6 @@ class JavaProjectAuditTests {
                 String value() {
                     return LABEL;
                 }
-            }
-            """;
-
-    private static final String ADAPTER = "adapter";
-    private static final String KERNEL = "kernel";
-    private static final String HOST_REFERENCE = """
-            package example;
-            import net.minecraft.client.Minecraft;
-            class Client {
-                Minecraft client;
             }
             """;
 
@@ -183,22 +172,6 @@ class JavaProjectAuditTests {
                 UnusedImportRule.RULE_ID, EnumCandidateRule.RULE_ID, HardcodedCatalogRule.RULE_ID)));
         assertTrue(report.findings().stream().filter(finding -> finding.rule().equals(DuplicateMethodRule.RULE_ID))
             .allMatch(finding -> finding.file().equals(SECOND_FILE) && finding.line() == DUPLICATE_METHOD_LINE));
-    }
-
-    @Test
-    void confinesMinecraftReferencesToTheDeclaredAdapterRoot() throws IOException {
-        Path adapter = Files.createDirectory(this.root.resolve(ADAPTER));
-        Path kernel = Files.createDirectory(this.root.resolve(KERNEL));
-        Files.writeString(adapter.resolve(FIRST_FILE), HOST_REFERENCE);
-        Files.writeString(kernel.resolve(SECOND_FILE), HOST_REFERENCE);
-
-        AuditReport report = new JavaProjectAudit(ProjectRules.standard(List.of(Path.of(ADAPTER)))).audit(this.root);
-        List<String> violations = report.findings().stream()
-            .filter(finding -> finding.rule().equals(MinecraftTypeBoundaryRule.RULE_ID))
-            .map(Finding::file)
-            .toList();
-
-        assertEquals(List.of(Path.of(KERNEL, SECOND_FILE).toString()), violations);
     }
 
     @Test

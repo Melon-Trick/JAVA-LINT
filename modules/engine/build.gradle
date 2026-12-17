@@ -9,7 +9,6 @@ application.mainClass = 'dev.vriege.javalint.cli.JavaLintMain'
 dependencies {
     implementation platform('com.fasterxml.jackson:jackson-bom:2.20.1')
     implementation 'com.fasterxml.jackson.core:jackson-databind'
-    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-toml'
     testImplementation platform(rootProject.junitBom)
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

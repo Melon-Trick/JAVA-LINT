@@ -59,7 +59,7 @@ final class JavaSources {
 
     private static boolean isRegistrationResource(Path relative) {
         Path directory = resourceRoot(relative);
-        return directory != null && RuntimeResourceKind.of(directory.relativize(relative)).isPresent();
+        return directory != null && RuntimeRegistrations.isServiceDescriptor(directory.relativize(relative));
     }
 
     static Path resourceRoot(Path file) {

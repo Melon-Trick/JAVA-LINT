@@ -20,7 +20,7 @@ import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 
-import dev.vriege.javalint.engine.RuntimeResourceKind;
+import dev.vriege.javalint.engine.RuntimeRegistrations;
 
 public final class JavaLintPlugin implements Plugin<Project> {
 
@@ -65,7 +65,6 @@ public final class JavaLintPlugin implements Plugin<Project> {
         task.setGroup(VERIFICATION);
         task.setDescription(DESCRIPTION);
         task.getRoot().set(root.getLayout().getProjectDirectory());
-        task.getMinecraftAdapterRoots().convention(List.of());
         task.getRegistrationRoots().convention(List.of());
         task.getLaunchClasses().convention(Set.of());
         task.getSourceClassPaths().convention(List.of());
@@ -161,7 +160,7 @@ public final class JavaLintPlugin implements Plugin<Project> {
     }
 
     private static FileCollection registrationResources(SourceSet set) {
-        return set.getResources().matching(patterns -> patterns.include(RuntimeResourceKind.resourcePatterns()));
+        return set.getResources().matching(patterns -> patterns.include(RuntimeRegistrations.SERVICE_PATTERN));
     }
 
     private static FileCollection sources(SourceSet set) {

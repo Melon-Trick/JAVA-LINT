@@ -87,13 +87,9 @@ public abstract class JavaLintTask extends DefaultTask {
     @OutputFile
     public abstract RegularFileProperty getReport();
 
-    @Input
-    public abstract ListProperty<String> getMinecraftAdapterRoots();
-
     @TaskAction
     public void audit() throws IOException {
-        JavaProjectAudit audit = new JavaProjectAudit(
-                ProjectRules.standard(getMinecraftAdapterRoots().get().stream().map(Path::of).toList()));
+        JavaProjectAudit audit = new JavaProjectAudit(ProjectRules.standard());
         Path root = getRoot().get().getAsFile().toPath();
         Set<Path> roots = getRegistrationRoots().get().stream().map(root::resolve).collect(Collectors.toUnmodifiableSet());
         AuditReport result = audit(audit, root, new RegistrationInputs(paths(getRegistrationResources()),
