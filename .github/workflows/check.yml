@@ -1,0 +1,34 @@
+name: Check JAVA-LINT
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read the Java toolchain version
+        id: java
+        shell: bash
+        run: |
+          version="$(sed -n 's/^javaToolchain=//p' gradle.properties | tr -d '\r')"
+          [[ "$version" =~ ^[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ steps.java.outputs.version }}
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Run project rules, tests and SonarLint
+        run: bash ./gradlew check --continue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: java-lint-reports
+          path: |
+            build/reports/java-lint/
+            modules/*/build/reports/sonarLint*/
+            modules/*/build/test-results/
